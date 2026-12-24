@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (Linux, no game or GPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib mono-mcs mono-runtime glslang-tools
+      - name: Run every test
+        run: bash testes/testar.sh
+
+  windows:
+    name: Build (Windows, 32-bit)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the layer and the launcher
+        shell: cmd
+        run: compilar.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arcspot-launcher
+          path: |
+            pronto/z_arcspot.asi
+            pronto/ArcspotLauncher.exe
+          if-no-files-found: error

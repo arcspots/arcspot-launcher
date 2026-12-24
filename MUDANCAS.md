@@ -1,0 +1,75 @@
+# Mudanças
+
+## 0.8.1
+
+- O diagnóstico acerta quando a placa e o processador parecem cheios ao mesmo tempo. Antes ele escolhia a placa e ainda dizia que o processador tinha folga.
+- O tempo da placa inclui o que ela espera por pedidos do processador. O diagnóstico agora estima quanto ela precisaria sem essa espera e diz quem segura o quadro. Quando não dá para separar, diz que são os dois.
+- Os testes usam também a gravação do GTA IV em que o erro apareceu.
+
+## 0.8.0
+
+- Diagnóstico automático: ao salvar a linha do tempo, a camada grava `linha_do_tempo.txt` dizendo quem segura o quadro (a placa, o processador ou a tela), os engasgos e onde vai o tempo por alvo de desenho. O veredito aparece no aviso.
+- Os avisos do painel ficam também no `camada.log`.
+- Os testes do diagnóstico usam duas linhas do tempo gravadas no GTA IV de verdade (`testes/dados`).
+
+## 0.7.0
+
+- Escala de resolução: com o jogo em tela cheia numa resolução menor, a camada amplia a imagem para o monitor. Liga no launcher.
+- A ampliação usa a curva de Catmull-Rom, na mesma passada dos efeitos. Se ela falhar, a placa amplia sozinha.
+- O painel mostra a escala e quanto ela custa na placa. As medições saem com "+ Escala" e com a resolução em que o jogo desenhou.
+- Os testes conferem se os shaders compilam, quando o glslang está instalado.
+
+## 0.6.1
+
+- O painel e o menu ficaram bem mais leves no Vulkan: custavam uns 1,5 ms por quadro, porque a camada criava uma folha nova a cada quadro. Agora a folha fica guardada e só é reescrita quando a imagem muda.
+
+## 0.6.0
+
+- Linha do tempo (última linha do menu): grava uns 5 segundos de jogo em `linha_do_tempo.json`, para abrir no Perfetto. Mostra cada quadro etapa por etapa, no processador e na placa, a camada, a espera no `Present` e as outras threads do jogo.
+- O raio-x mostra a espera no `Present` e quantas chamadas vieram de outras threads.
+- O raio-x cronometra também a criação de texturas, buffers e shaders: 39 funções com relógio.
+
+## 0.5.0
+
+- Raio-x (última linha do menu): quantas chamadas e desenhos o jogo faz por quadro, e quanto tempo o processador passa dentro do DirectX.
+- O raio-x grava `raio_x.txt` com cada função que o jogo usou, e entra nas medições.
+- Desligado, não custa nada.
+
+## 0.4.1
+
+- O FPS grande do painel olha só o último segundo, e não some numa travada de 5 segundos atrás.
+- Cada medição grava quanto a camada gastou do processador e os efeitos da placa, também quadro a quadro.
+- Medição em que os efeitos foram ligados ou desligados no meio sai como "+ Efeitos em parte".
+- O `medicoes.csv` antigo ganha as colunas novas sem perder nenhuma linha.
+
+## 0.4.0
+
+- Efeitos próprios: nitidez, brilho, contraste e saturação. Vêm desligados.
+- Menu dentro do jogo (F7), que salva o que você escolher.
+- O painel mostra quanto os efeitos gastam da placa de vídeo.
+- Medições feitas com os efeitos saem marcadas.
+- O painel agora é sempre copiado, inclusive com a tela em 10 bits por cor.
+- Saiu o teste do pisca, que usava a F7.
+- Projeto separado em partes, com testes e documentação.
+
+## 0.3.3
+
+- O launcher atualiza sozinho a camada que está dentro do jogo, e mostra a versão.
+
+## 0.3.1 e 0.3.2
+
+- O painel passou a ser copiado para a tela. A neblina e o céu pararam de piscar.
+- Teste para achar a causa do pisca.
+
+## 0.3
+
+- A camada usa um objeto próprio. O jogo parou de fechar no primeiro quadro.
+
+## 0.2
+
+- A camada virou um plugin do FusionFix.
+- Registro do que acontece e de quedas.
+
+## 0.1
+
+- Launcher, painel de FPS, medições e mods ligados e desligados pela janela.

@@ -1,0 +1,58 @@
+# Defeitos que já apareceram
+
+O que aconteceu, por que, e o que mudou no projeto por causa disso.
+
+## 1. O launcher pediu para remover a DLL do FusionFix (0.1)
+
+**O que se via:** "Já existe outra d3d9.dll nesta pasta".
+**Causa:** a camada entrava com o nome `d3d9.dll`, que é do FusionFix.
+**Correção (0.2):** a camada virou um plugin com nome próprio.
+**Lição:** antes de usar um nome de arquivo, ver quem já usa.
+
+## 2. O jogo fechava antes do primeiro quadro (0.2 e 0.2.1)
+
+**O que se via:** o jogo fechava sem mensagem. O registro terminava em `QUEDA: codigo c00000fd`, que é pilha esgotada.
+**Causa:** trocávamos o `Present` na tabela de funções que o Windows compartilha entre todos os devices. Outro programa criava um device pequeno só para ler a tabela, encontrava a nossa função e se pendurava nela, além de já estar pendurado na verdadeira. Como guardava um único "original", as duas passavam a se chamar sem fim.
+**Correção (0.3):** a capa. A tabela do Windows fica intacta.
+**Lição:** não somos os únicos dentro do jogo. O caso está em `testes/teste_vigia.cpp`.
+
+## 3. Neblina, céu e luzes piscavam com o painel ligado (0.3)
+
+**O que se via:** em vídeo, o fundo mudava de brilho cerca de 12 vezes por segundo, só com o painel ligado.
+**Causa exata: não confirmada.** O painel era desenhado pela placa, e todos os ajustes do jogo eram guardados e devolvidos de uma vez com um bloco de estado.
+**Correção (0.3.1):** o painel passou a ser pintado no processador e só copiado. O pisca sumiu.
+
+A 0.3.3 tinha um teste que alternava nove formas de mexer na placa e media a tela. Rodado no jogo, não deu para concluir: na etapa em que não fazíamos nada, 65% dos quadros já tinham um salto de brilho, por causa do movimento da cena.
+
+| Etapa | Quadros com salto | Mudança média |
+|---|---|---|
+| Nada, só a medição | 65,4% | 2,71 |
+| Bloco de estado devolvido | 89,1% | 8,08 |
+| Placa desenha, bloco devolve | 66,5% | 4,82 |
+| Placa desenha, devolve só o que mudou | 18,0% | 3,04 |
+
+Os números combinam com a suspeita sobre o bloco de estado, mas não provam.
+
+Na 0.4.0, os efeitos passaram a desenhar na placa a cada quadro, guardando e devolvendo só o que mudam. Jogando com eles ligados, nada piscou (confirmado em 17/12/2026). É mais um indício contra o bloco de estado.
+**Lição:** um teste desses precisa de uma cena parada, e de conferir o próprio ruído antes de comparar.
+
+## 4. O jogo continuava com a camada antiga (0.3.1 e 0.3.2)
+
+**O que se via:** a versão nova foi compilada, mas nada mudou no jogo.
+**Causa:** o launcher só copiava a camada para dentro do jogo quando a caixinha era ligada.
+**Correção (0.3.3):** ele compara as duas ao abrir e antes de jogar, atualiza sozinho e mostra qual versão está no jogo.
+**Lição:** o que pode ficar desatualizado em silêncio precisa mostrar a própria versão.
+
+## 5. O painel e o menu custavam 1,5 ms por quadro no Vulkan (0.3.1 a 0.6.0)
+
+**O que se via:** a primeira linha do tempo, gravada no Vulkan, mostrou "painel e menu" com 1,2 a 1,5 ms em todo quadro, mais uns 0,9 ms a cada repintura. A medição não pegava isso, porque durante ela o painel some.
+**Causa:** cada imagem passava por uma folha criada, copiada e solta no mesmo quadro, duas vezes por quadro. No DirectX 9 isso é barato; no Vulkan (DXVK), criar a folha é caro.
+**Correção (0.6.1):** a folha fica guardada e só é reescrita quando a imagem muda, umas 15 vezes por segundo. Some quando o painel ou o menu saem da tela.
+**Lição:** medir com a mesma API que o jogador usa, e medir também o que a medição esconde.
+
+## 6. O diagnóstico culpou a placa quando era o processador (0.8.0)
+
+**O que se via:** o `linha_do_tempo.txt` dizia "limite na placa" e "o processador tem folga", com a thread que desenha ocupada em 21,3 dos 21,3 ms do quadro.
+**Causa:** duas. O programa testava a placa primeiro e escrevia "tem folga" sem conferir. E o tempo da placa vai da primeira marca à última, então inclui o que ela espera por pedidos: nessa gravação ela aparecia com 20,5 ms, mas a soma das etapas sem espera dava uns 17.
+**Correção (0.8.1):** com os dois lados cheios, a gravação inteira decide, pela espera no Present e pelo ritmo dos pedidos. Sem confirmação, o relatório diz que são os dois.
+**Lição:** tempo entre duas marcas na placa não é tempo trabalhando. E um relatório não pode afirmar uma folga que não mediu.

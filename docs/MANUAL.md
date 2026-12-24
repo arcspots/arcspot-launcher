@@ -1,0 +1,159 @@
+# Manual do ARCSPOT Launcher
+
+[English overview](../README.md)
+
+Launcher e camada gráfica próprios para o **GTA IV** (Complete Edition, versão da Steam). A camada fica entre o jogo e o DirectX. Ela aplica efeitos na imagem, mostra um painel de desempenho, grava medições, tira um raio-x de como o jogo usa o DirectX e grava uma linha do tempo de cada quadro.
+
+Não contém nenhum arquivo do jogo e não troca nenhum: entra como um plugin carregado pelo [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix). Use só na cópia de um jogador. O launcher recusa a pasta que tiver o `GTRFClient.asi`, para não mexer no multiplayer.
+
+## Compilar
+
+Dê dois cliques em `compilar.bat`. Precisa do Visual Studio com "Desenvolvimento para desktop com C++". O resultado sai na pasta `pronto`.
+
+## Usar
+
+Precisa do FusionFix instalado no jogo.
+
+1. O `compilar.bat` abre o launcher no fim. Depois, use `pronto\ArcspotLauncher.exe`. Se ele não achar o jogo, clique em **Trocar pasta**.
+2. Ligue **Painel de FPS e efeitos**.
+3. Clique em **JOGAR**.
+
+| No jogo | |
+|---|---|
+| **F7** | Abre e fecha o menu (efeitos, raio-x e linha do tempo) |
+| **F6** | No menu: desce uma linha |
+| **F4** e **F5** | No menu: menos e mais. Segurar vai mais rápido |
+| **F8** | Mostra e esconde o painel |
+| **F9** | Começa a medir; aperte de novo para terminar e salvar |
+
+As teclas mudam em `arcspot\arcspot.ini`, dentro da pasta do jogo.
+
+## Efeitos
+
+Vêm desligados. Mexer em qualquer um deles liga todos, e a primeira linha do menu desliga. O que você escolher fica salvo para a próxima vez.
+
+| Efeito | De | Até | O que faz |
+|---|---|---|---|
+| Nitidez | 0 | 100 | Realça os detalhes, menos onde já há muito contraste |
+| Brilho | -100 | 100 | Clareia ou escurece o meio, sem estourar o branco nem lavar o preto |
+| Contraste | -100 | 100 | Separa mais ou menos o claro do escuro |
+| Saturação | -100 | 100 | Cor mais ou menos forte; em -100 fica preto e branco |
+
+Com tudo em zero, a imagem é exatamente a do jogo.
+
+## Escala de resolução
+
+O jogo desenha numa resolução menor, e a camada amplia a imagem para o tamanho do monitor. A placa de vídeo trabalha menos nas etapas de tela cheia, que são as mais pesadas dela no GTA IV.
+
+1. No launcher, ligue **Ampliar resolução menor para a tela**.
+2. No jogo, deixe em **tela cheia**: desligue o modo janela e o modo sem bordas do FusionFix.
+3. Escolha uma resolução menor nas opções do jogo, como 1600x900 ou 1280x720.
+
+O monitor fica na resolução dele. O painel mostra **ESCALA 1600X900 > 1920X1080** e quanto a ampliação custa na placa. A ampliação usa a curva de Catmull-Rom, mais nítida que a ampliação comum. Com os efeitos ligados, a mesma passada aplica os dois; a nitidez ajuda a imagem ampliada.
+
+Só funciona em tela cheia. Em janela, o GTA IV tira o tamanho do quadro do tamanho da janela, e aumentar a janela faria ele voltar a desenhar na resolução do monitor. Nesse caso o `camada.log` diz `escala: nao amplia` e o motivo.
+
+Escolha uma resolução com o mesmo formato do monitor (16:9 num monitor 16:9). Outro formato sai esticado.
+
+As medições feitas assim saem com "+ Escala" e com a resolução em que o jogo desenhou.
+
+## Raio-x
+
+No menu: F7, F6 até **RAIO-X** e F5. Com ele ligado, o painel ganha duas linhas:
+
+- **Chamadas e desenhos:** quantas vezes por quadro o jogo chamou o DirectX, e quantas dessas foram pedidos de desenho.
+- **Dentro do DirectX:** quanto tempo do quadro o processador passou dentro do DirectX, e quanto isso é do quadro.
+
+Ao desligar, ou ao terminar uma medição com ele ligado, a camada grava `arcspot\raio_x.txt`: cada função que o jogo usou, quantas vezes por quadro e quanto tempo cada uma levou. É o mapa do que um motor próprio teria que traduzir. O arquivo também traz a espera no `Present` e quantas chamadas vieram de outras threads do jogo (as que carregam a cidade enquanto você anda).
+
+Desligado, não custa nada. Ligado, pesa um pouco no processador, então compare medições com raio-x só com outras que também tiveram. Elas saem marcadas com "+ Raio-X".
+
+O tempo "dentro do DirectX" soma só as 39 funções com relógio: desenhos, ajustes da placa, constantes dos shaders, criação de texturas, buffers e shaders, e parecidas. As outras são só contadas. Travar e escrever em texturas e buffers não entra, porque essas chamadas vão para outros objetos e não para o device.
+
+## Linha do tempo
+
+Mostra para onde vai cada milissegundo de um quadro: o que é lógica do jogo, cada etapa de desenho, a nossa camada, a espera no `Present`, a placa de vídeo e as outras threads do jogo.
+
+1. No jogo: F7, F6 até **LINHA DO TEMPO** e F5.
+2. Ande ou dirija normalmente. A camada grava 300 quadros ou 5 segundos, o que vier primeiro, e avisa quando salvar.
+3. Abra [ui.perfetto.dev](https://ui.perfetto.dev) no navegador, clique em **Open trace file** e escolha `arcspot\linha_do_tempo.json`. O arquivo é lido no seu computador e não é enviado.
+
+No Perfetto, W e S aproximam e afastam, A e D andam para os lados. Clicar num trecho mostra os números dele embaixo.
+
+| Linha | O que aparece |
+|---|---|
+| **thread que desenha** | Cada quadro, e dentro dele: **jogo**, com as etapas; **camada ARCSPOT**, com teclas, efeitos e painel; e **Present (espera)** |
+| **placa de video** | Quanto cada etapa levou na placa. O tempo é exato; a posição na linha é aproximada, porque o relógio da placa não é o do processador |
+| **outra thread do jogo** | Chamadas ao DirectX feitas fora da thread que desenha, com a hora e a duração |
+
+Uma etapa é o trecho entre duas trocas do alvo de desenho. O nome diz o tamanho e o formato do alvo: um 1024x1024 R32F, por exemplo, costuma ser sombra. O espaço dentro de **jogo** antes da primeira etapa é a lógica do jogo, antes de ele pedir qualquer coisa ao DirectX.
+
+Para gravar, a linha do tempo liga o raio-x sozinha e desliga no fim. Trocar a resolução no meio cancela a gravação.
+
+### O diagnóstico
+
+Junto com a linha do tempo, a camada grava `arcspot\linha_do_tempo.txt`, que dá para abrir no Bloco de Notas, e mostra o veredito no aviso do painel:
+
+| Aviso | Quer dizer | O que ajuda |
+|---|---|---|
+| **LIMITE NA PLACA** | A placa de vídeo ocupa quase o quadro inteiro | Menos resolução (a escala), menos efeitos de tela |
+| **LIMITE NO PROCESSADOR** | A thread que desenha trabalha quase o quadro inteiro | Menos desenhos (distância de visão, sombras), o Vulkan |
+| **LIMITE NOS DOIS** | Os dois parecem cheios, e a gravação não separa um do outro | Gravar de novo com menos resolução: se o FPS subir, era a placa |
+| **LIMITE NA TELA** | Ninguém está cheio: o quadro espera o vsync ou um limitador | Dá para subir a qualidade ou a resolução |
+| **ESPERA NO PRESENT** | Sem o tempo da placa, não dá para separar placa e tela | |
+
+O arquivo traz também os tempos do quadro (medianas), os engasgos e onde cada um foi parar, e uma tabela com o que cada alvo de desenho custa no processador e na placa.
+
+## Ler o painel
+
+- **FPS (número grande):** quadros por segundo no último segundo, para reagir rápido.
+- **Os outros números e o gráfico:** os últimos 5 segundos.
+- **1% low:** 99% dos quadros foram pelo menos rápidos assim. É o número que mostra os engasgos.
+- **Quadro:** tempo total de um quadro. Para 60 FPS precisa ficar em 16,7 ms.
+- **Espera:** quanto do quadro o jogo passou parado na entrega da imagem. Espera alta aponta para placa de vídeo no limite ou vsync; espera baixa com FPS baixo aponta para o processador.
+- **Camada ARCSPOT:** quanto a nossa camada gasta do processador.
+- **Efeitos na placa:** quanto os efeitos gastam da placa de vídeo, medido pela própria placa. Com a escala, vira **Ampliar na placa** (ou **Ampliar+efeitos**).
+
+Durante a medição o painel some e fica só um quadradinho vermelho, para não pesar no resultado. Medição feita com os efeitos sai com "+ Efeitos" na tabela, ou "+ Efeitos em parte" se eles foram ligados ou desligados no meio.
+
+Para comparar duas situações, meça as duas no mesmo lugar, com o personagem parado e sem alt+tab entre elas. O FPS do GTA IV muda muito de um lugar para outro.
+
+## Ligar e desligar mods
+
+O launcher lista o que está na pasta `update` do FusionFix. Desligar não apaga nada: move para `update_desligados`, e religar devolve. Só funciona com o jogo fechado.
+
+Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas da garagem. O próprio pacote avisa que eles podem travar o jogo.
+
+## Arquivos gravados em `arcspot\`, na pasta do jogo
+
+| Arquivo | O que é |
+|---|---|
+| `arcspot.ini` | As teclas e os efeitos |
+| `medicoes.csv` | Uma linha por medição, com mods, API, resolução e quanto a camada e os efeitos custaram |
+| `quadros_*.csv` | O tempo de cada quadro de uma medição, o custo da camada e dos efeitos, e o raio-x |
+| `raio_x.txt` | O último raio-x: cada função do DirectX que o jogo usou |
+| `linha_do_tempo.json` | A última linha do tempo, para abrir no Perfetto |
+| `linha_do_tempo.txt` | O diagnóstico dela: quem segura o quadro e onde vai o tempo |
+| `camada.log` | O que aconteceu na última vez que o jogo abriu |
+
+## Se algo der errado
+
+**O jogo não abre:** desligue a camada no launcher, ou apague `plugins\z_arcspot.asi` da pasta do jogo. Isso desfaz tudo. O `arcspot\camada.log` diz até onde ela chegou. Uma linha `QUEDA` mostra em que DLL o erro aconteceu; se o jogo continuou depois dela, foi um erro que ele mesmo tratou.
+
+**A imagem ficou estranha:** aperte F7 e desligue os efeitos na primeira linha.
+
+**Com a escala, algo saiu errado:** desligue a escala no launcher, ou volte o jogo para a resolução do monitor. O `camada.log` mostra cada passo dela, com a palavra `escala`.
+
+**Não apague a `d3d9.dll` da pasta do jogo.** Ela é do FusionFix.
+
+## Por dentro
+
+- [Arquitetura](ARQUITETURA.md): as partes do projeto e por que são assim.
+- [Defeitos](DEFEITOS.md): os que já apareceram, a causa e a lição de cada um.
+- [Mudanças](../MUDANCAS.md): o que entrou em cada versão.
+
+Os testes rodam sem o jogo e sem placa de vídeo, no Linux ou no WSL: `testes/testar.sh`.
+
+## Próximas etapas
+
+O roteiro está no [README](../README.md#roadmap).
