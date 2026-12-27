@@ -1,2 +1,5 @@
 /build/
 /pronto/
+# Um quadro gravado leva texturas e shaders do jogo dentro: nunca vai para o repositório.
+*.arcq
+*.arcq.parte

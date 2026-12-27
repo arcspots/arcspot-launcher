@@ -90,8 +90,9 @@ inline HANDLE CreateFileW(LPCWSTR p, DWORD acesso, DWORD, void*, DWORD modo, DWO
     FILE* f = fopen(caminho_linux(p).c_str(), como);
     return f ? static_cast<HANDLE>(f) : INVALID_HANDLE_VALUE;
 }
+inline bool g_disco_cheio = false;
 inline BOOL WriteFile(HANDLE h, const void* dados, DWORD n, DWORD* foi, void*) {
-    *foi = fwrite(dados, 1, n, static_cast<FILE*>(h));
+    *foi = g_disco_cheio ? 0 : fwrite(dados, 1, n, static_cast<FILE*>(h));
     return *foi == n;
 }
 inline BOOL ReadFile(HANDLE h, void* dados, DWORD n, DWORD* foi, void*) {
@@ -105,6 +106,7 @@ inline bool g_nega_troca_de_arquivo = false;
 inline BOOL MoveFileExW(LPCWSTR de, LPCWSTR para, DWORD) {
     return !g_nega_troca_de_arquivo && rename(caminho_linux(de).c_str(), caminho_linux(para).c_str()) == 0;
 }
+inline BOOL DeleteFileW(LPCWSTR p) { return unlink(caminho_linux(p).c_str()) == 0; }
 inline DWORD GetFileAttributesW(LPCWSTR p) {
     struct stat s;
     return stat(caminho_linux(p).c_str(), &s) == 0 ? 0 : INVALID_FILE_ATTRIBUTES;

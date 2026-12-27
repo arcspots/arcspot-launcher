@@ -18,4 +18,7 @@ HRESULT WINAPI nosso_Create9Ex(UINT versao, IDirect3D9Ex** saida);
 // Faz os devices do jogo passarem pela tabela do raio-x, ou voltarem à de sempre. Falso se não deu.
 bool ligar_raio_x(bool ligado);
 
+// Só por um quadro: a tabela que grava cada pedido (ver captura.h). Ao desligar, volta a que estava.
+bool ligar_captura(bool ligada);
+
 }  // namespace arc

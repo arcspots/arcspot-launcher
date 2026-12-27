@@ -6,6 +6,7 @@
 
 #include "ajustes.h"
 #include "arquivos.h"
+#include "captura.h"
 #include "direct3d.h"
 #include "efeitos.h"
 #include "escala.h"
@@ -54,7 +55,10 @@ public:
     void antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela);
     void depois_de_apresentar(HRESULT hr, double entrou, double saiu);
     void antes_do_reset();
-    void anotar_api(const std::string& api) { api_ = api; }
+    void anotar_api(const std::string& api, const std::string& dll) {
+        api_ = api;
+        dll_ = dll;
+    }
 
 private:
     void ler_teclas(double agora);
@@ -62,6 +66,8 @@ private:
     void comecar_linha(IDirect3DDevice9* d, double agora);
     void terminar_linha(double agora);
     std::string estado_da_linha() const;
+    void comecar_quadro(IDirect3DDevice9* d, IDirect3DSurface9* tela, double agora);
+    void terminar_quadro(double agora);
     bool salvar_raio_x();
     std::string rotulo(const std::vector<Quadro>& q) const;
     void terminar_medicao(double agora);
@@ -91,11 +97,15 @@ private:
     bool pediu_linha_ = false;       // F5 na linha do tempo; ela começa quando houver um device à mão
     bool linha_ligou_raio_ = false;  // a linha precisa do raio-x e o liga sozinha, se estava desligado
 
+    bool pediu_quadro_ = false;      // F5 em gravar quadro; o próximo quadro inteiro vai para o arquivo
+    bool gravando_quadro_ = false;
+    bool pular_quadro_ = false;      // o quadro gravado levou segundos: não entra nas contas do painel
+
     Medidor medidor_;
     double ultimo_ = 0;    // quando o quadro anterior foi entregue
     double custo_ms_ = 0;  // quanto a camada gasta por quadro no processador, suavizado para o painel
     double gasto_ms_ = 0;  // o mesmo, só do último quadro
-    std::string api_ = "?";
+    std::string api_ = "?", dll_;
     unsigned largura_ = 0, altura_ = 0;
 
     std::string aviso_;
@@ -136,6 +146,11 @@ void Sessao::ler_teclas(double agora) {
         alternar_raio_x(agora);
     } else if (mais != menos && menu_.linha == Menu::kLinhaDoTempo) {
         pediu_linha_ = linha_do_tempo().estado() == LinhaDoTempo::Estado::parada;
+    } else if (mais != menos && menu_.linha == Menu::kLinhaQuadro) {
+        // O quadro gravado leva segundos, e estragaria a medição ou a linha do tempo.
+        const bool livre = linha_do_tempo().estado() == LinhaDoTempo::Estado::parada && !medidor_.gravando() && !pediu_linha_;
+        pediu_quadro_ = livre;
+        if (!livre) avisar("ESPERE A OUTRA GRAVACAO ACABAR", agora);
     } else if (mais != menos) {
         menu_.mudar(ajustes_, mais ? 1 : -1);
         mexeu_em_ = agora;
@@ -180,7 +195,36 @@ std::string Sessao::estado_da_linha() const {
     }
 }
 
+void Sessao::comecar_quadro(IDirect3DDevice9* d, IDirect3DSurface9* tela, double agora) {
+    pediu_quadro_ = false;
+    const std::string textos = "versao=" ARCSPOT_VERSAO "\napi=" + api_ + "\ndll=" + dll_ + "\nresolucao=" + resolucao_ +
+                               "\nmods=" + ler_rotulo() + "\n";
+    if (!captura().comecar(d, tela, textos) || !ligar_captura(true)) {
+        captura().cancelar("nao deu para comecar");
+        return avisar("ERRO AO GRAVAR O QUADRO: VEJA O CAMADA.LOG", agora);
+    }
+    registrar("quadro: gravando");
+    gravando_quadro_ = true;
+}
+
+void Sessao::terminar_quadro(double agora) {
+    gravando_quadro_ = false;
+    pular_quadro_ = true;
+    ligar_captura(false);
+    const bool ok = captura().terminar();
+    const double mb = static_cast<double>(captura().bytes()) / 1048576;
+    if (ok) registrar(formatar("quadro salvo: %u desenhos, %.1f MB, %u avisos", captura().desenhos(), mb, static_cast<unsigned>(captura().avisos())));
+    avisar(ok ? formatar("QUADRO SALVO: %u DESENHOS, %.0f MB", captura().desenhos(), mb) : "ERRO AO GRAVAR O QUADRO: VEJA O CAMADA.LOG", agora);
+}
+
 void Sessao::antes_do_reset() {
+    if (gravando_quadro_) {
+        gravando_quadro_ = false;
+        ligar_captura(false);
+        captura().cancelar("a tela mudou no meio");  // soltaria tarde demais: o Reset exige tudo solto
+        avisar("GRAVACAO DO QUADRO CANCELADA", agora_ms());
+    }
+    pediu_quadro_ = false;
     efeitos_.soltar();
     // As consultas à placa também prenderiam o Reset. O que já foi gravado se perde.
     if (linha_do_tempo().estado() != LinhaDoTempo::Estado::parada) {
@@ -288,8 +332,9 @@ void Sessao::repintar(bool com_painel, double agora) {
     if (menu_.aberto) {
         const std::string teclas = tecla_desce_.nome() + " DESCE  " + tecla_menos_.nome() + " MENOS  " + tecla_mais_.nome() + " MAIS";
         const std::string rodape = efeitos_.falhou() ? "ERRO: VEJA O CAMADA.LOG" : teclas;
-        imagem_menu_ =
-            pintar(montar_menu(menu_, ajustes_, raio_x_, estado_da_linha(), rodape, topo_do_menu, altura_), largura_, altura_);
+        const std::string quadro = pediu_quadro_ ? "GRAVANDO" : tecla_mais_.nome() + " GRAVA";
+        imagem_menu_ = pintar(montar_menu(menu_, ajustes_, raio_x_, estado_da_linha(), quadro, rodape, topo_do_menu, altura_),
+                              largura_, altura_);
     }
 }
 
@@ -331,6 +376,7 @@ void ampliar_simples(IDirect3DDevice9* d, IDirect3DSurface9* tela, IDirect3DSurf
 void Sessao::antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) {
     const double inicio = agora_ms();
     g_thread_do_quadro.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    if (gravando_quadro_) terminar_quadro(inicio);  // antes de tudo: a imagem ainda é só do jogo
     LinhaDoTempo& linha = linha_do_tempo();
     linha.fim_do_jogo(inicio);
     // Os horários das partes da camada só são tomados enquanto a linha do tempo grava.
@@ -372,6 +418,8 @@ void Sessao::antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) {
         mostrar(d, tela, desc, inicio);
         t = marca();
         linha.trecho("painel e menu", t2, t);
+        // O último: daqui até o próximo Present, tudo é pedido do jogo.
+        if (pediu_quadro_) comecar_quadro(d, escala_ativa_ ? e.superficie() : tela, inicio);
     }
     gasto_ms_ = agora_ms() - inicio;
     custo_ms_ = custo_ms_ == 0 ? gasto_ms_ : custo_ms_ * 0.95 + gasto_ms_ * 0.05;
@@ -379,7 +427,9 @@ void Sessao::antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) {
 
 void Sessao::depois_de_apresentar(HRESULT hr, double entrou, double saiu) {
     if (hr == D3DERR_WASSTILLDRAWING) return;  // a placa estava ocupada e o jogo vai tentar de novo
-    if (ultimo_ != 0) {
+    if (pular_quadro_) {
+        pular_quadro_ = false;
+    } else if (ultimo_ != 0) {
         Quadro q{static_cast<float>(saiu - ultimo_), static_cast<float>(saiu - entrou), static_cast<float>(gasto_ms_),
                  efeitos_aplicados_ || escala_aplicada_ ? efeitos_.ultima_ms_na_placa() : -1, efeitos_aplicados_};
         q.com_escala = escala_ativa_;
@@ -423,6 +473,6 @@ double agora_ms() {
 void antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) { sessao().antes_de_apresentar(d, tela); }
 void depois_de_apresentar(HRESULT hr, double entrou, double saiu) { sessao().depois_de_apresentar(hr, entrou, saiu); }
 void antes_do_reset() { sessao().antes_do_reset(); }
-void anotar_api(const std::string& api) { sessao().anotar_api(api); }
+void anotar_api(const std::string& api, const std::string& dll) { sessao().anotar_api(api, dll); }
 
 }  // namespace arc

@@ -1,5 +1,5 @@
 @echo off
-rem Compila a camada (z_arcspot.asi, 32 bits) e o launcher. Pode dar dois cliques: ele acha o Visual Studio.
+rem Compila a camada (z_arcspot.asi, 32 bits), o repetidor de quadros e o launcher. Pode dar dois cliques: ele acha o Visual Studio.
 setlocal
 cd /d "%~dp0"
 if not exist build mkdir build
@@ -20,7 +20,7 @@ if /i not "%VSCMD_ARG_TGT_ARCH%"=="x86" goto sem_vs
 :camada
 where fxc >nul 2>nul
 if errorlevel 1 goto sem_fxc
-echo [1/3] Efeitos: efeitos.hlsl
+echo [1/4] Efeitos: efeitos.hlsl
 fxc /nologo /O3 /T vs_3_0 /E vertices_da_tela /Vn kEfeitosVS /Fh build\efeitos_vs.h camada\efeitos.hlsl
 if errorlevel 1 goto erro
 fxc /nologo /O3 /T ps_3_0 /E pixels_da_tela /Vn kEfeitosPS /Fh build\efeitos_ps.h camada\efeitos.hlsl
@@ -28,18 +28,27 @@ if errorlevel 1 goto erro
 fxc /nologo /O3 /T ps_3_0 /E pixels_ampliados /Vn kAmpliarPS /Fh build\efeitos_ampliar_ps.h camada\efeitos.hlsl
 if errorlevel 1 goto erro
 
-echo [2/3] Camada: z_arcspot.asi
+echo [2/4] Camada: z_arcspot.asi
 rem Um por um, de proposito: um arquivo esquecido de uma versao velha nao entra.
 set "FONTES=camada\entrada.cpp camada\direct3d.cpp camada\capa.cpp camada\quadro.cpp"
 set "FONTES=%FONTES% camada\efeitos.cpp camada\placa.cpp camada\arquivos.cpp camada\queda.cpp"
 set "FONTES=%FONTES% camada\raio_x.cpp camada\linha_do_tempo.cpp camada\escala.cpp camada\diagnostico.cpp"
+set "FONTES=%FONTES% camada\captura.cpp"
 if exist pronto\z_arcspot.asi del pronto\z_arcspot.asi
 cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Ibuild /LD %FONTES% /Fobuild\ /Fepronto\z_arcspot.asi /link /IMPLIB:build\arcspot.lib user32.lib
 if errorlevel 1 goto erro
 dumpbin /nologo /headers pronto\z_arcspot.asi | findstr /c:"machine (x86)" >nul
 if errorlevel 1 goto erro_bits
 
-echo [3/3] Launcher: ArcspotLauncher.exe
+echo [3/4] Repetidor: ArcspotRepetir.exe
+rem Tambem em 32 bits: ele abre a mesma vulkan.dll que o jogo usa.
+set "FONTES=repetidor\principal.cpp repetidor\repetir.cpp repetidor\leitura.cpp repetidor\relatorio.cpp"
+if not exist build\repetidor mkdir build\repetidor
+if exist pronto\ArcspotRepetir.exe del pronto\ArcspotRepetir.exe
+cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DUNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN %FONTES% /Fobuild\repetidor\ /Fepronto\ArcspotRepetir.exe /link /LARGEADDRESSAWARE user32.lib ole32.lib windowscodecs.lib
+if errorlevel 1 goto erro
+
+echo [4/4] Launcher: ArcspotLauncher.exe
 set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto sem_csc
 "%CSC%" /nologo /codepage:65001 /optimize+ /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:pronto\ArcspotLauncher.exe launcher\*.cs

@@ -14,6 +14,8 @@ struct IDirect3DPixelShader9;
 struct IDirect3DBaseTexture9;
 struct IDirect3DVertexBuffer9;
 struct IDirect3DVertexDeclaration9;
+struct IDirect3DIndexBuffer9;
+struct IDirect3DVolumeTexture9;
 enum D3DBACKBUFFER_TYPE : unsigned { D3DBACKBUFFER_TYPE_ZERO = 0 };
 enum D3DDEVTYPE : unsigned { D3DDEVTYPE_ZERO = 0 };
 enum D3DPRIMITIVETYPE : unsigned { D3DPRIMITIVETYPE_ZERO = 0 };
@@ -44,11 +46,18 @@ constexpr D3DRENDERSTATETYPE D3DRS_STENCILENABLE = (D3DRENDERSTATETYPE)52u;
 constexpr D3DRENDERSTATETYPE D3DRS_ZENABLE = (D3DRENDERSTATETYPE)7u;
 constexpr D3DRENDERSTATETYPE D3DRS_ZWRITEENABLE = (D3DRENDERSTATETYPE)14u;
 constexpr DWORD D3DZB_FALSE = 0u;
-enum D3DFORMAT : unsigned { D3DFMT_UNKNOWN = 0, D3DFMT_A8R8G8B8 = 21, D3DFMT_X8R8G8B8 = 22, D3DFMT_A2R10G10B10 = 35, D3DFMT_R32F = 114 }; enum D3DMULTISAMPLE_TYPE : unsigned { D3DMULTISAMPLE_NONE = 0 }; enum D3DTEXTUREFILTERTYPE : unsigned { D3DTEXF_NONE = 0, D3DTEXF_POINT = 1, D3DTEXF_LINEAR = 2 };
+enum D3DFORMAT : unsigned { D3DFMT_UNKNOWN = 0, D3DFMT_A8R8G8B8 = 21, D3DFMT_X8R8G8B8 = 22, D3DFMT_A2R10G10B10 = 35, D3DFMT_INDEX16 = 101, D3DFMT_INDEX32 = 102, D3DFMT_R32F = 114 }; enum D3DMULTISAMPLE_TYPE : unsigned { D3DMULTISAMPLE_NONE = 0 }; enum D3DTEXTUREFILTERTYPE : unsigned { D3DTEXF_NONE = 0, D3DTEXF_POINT = 1, D3DTEXF_LINEAR = 2 };
 #define D3DLOCK_READONLY 0x10L
 enum D3DPOOL : unsigned { D3DPOOL_DEFAULT = 0, D3DPOOL_SYSTEMMEM = 2 };
 struct D3DLOCKED_RECT { int Pitch; void* pBits; }; struct D3DVIEWPORT9 { DWORD X, Y, Width, Height; float MinZ, MaxZ; };
 struct D3DSURFACE_DESC { D3DFORMAT Format; int Type; DWORD Usage; D3DPOOL Pool; int MultiSampleType; DWORD MultiSampleQuality; UINT Width, Height; };
+enum D3DRESOURCETYPE : unsigned { D3DRTYPE_SURFACE = 1, D3DRTYPE_TEXTURE = 3, D3DRTYPE_VOLUMETEXTURE = 4, D3DRTYPE_CUBETEXTURE = 5 };
+enum D3DCUBEMAP_FACES : unsigned { D3DCUBEMAP_FACE_POSITIVE_X = 0 };
+struct D3DVOLUME_DESC { D3DFORMAT Format; D3DRESOURCETYPE Type; DWORD Usage; D3DPOOL Pool; UINT Width, Height, Depth; };
+struct D3DLOCKED_BOX { int RowPitch, SlicePitch; void* pBits; };
+struct D3DVERTEXBUFFER_DESC { D3DFORMAT Format; D3DRESOURCETYPE Type; DWORD Usage; D3DPOOL Pool; UINT Size; DWORD FVF; };
+struct D3DINDEXBUFFER_DESC { D3DFORMAT Format; D3DRESOURCETYPE Type; DWORD Usage; D3DPOOL Pool; UINT Size; };
+struct D3DMATERIAL9 { float v[17]; };
 struct D3DDISPLAYMODE { UINT Width, Height, RefreshRate; D3DFORMAT Format; };
 #define D3DPRESENTFLAG_LOCKABLE_BACKBUFFER 1ul
 struct D3DPRESENT_PARAMETERS { UINT BackBufferWidth, BackBufferHeight; int BackBufferFormat; UINT BackBufferCount; int MultiSampleType; DWORD MultiSampleQuality; int SwapEffect; HWND hDeviceWindow; BOOL Windowed, EnableAutoDepthStencil; int AutoDepthStencilFormat; DWORD Flags; UINT FullScreen_RefreshRateInHz, PresentationInterval; };
@@ -60,23 +69,45 @@ enum { D3DDECLTYPE_FLOAT4 = 3, D3DDECLTYPE_UNUSED = 17, D3DDECLMETHOD_DEFAULT = 
 struct D3DVERTEXELEMENT9 { WORD Stream, Offset; BYTE Type, Method, Usage, UsageIndex; };
 #define D3DDECL_END() {0xFF, 0, D3DDECLTYPE_UNUSED, 0, 0, 0}
 struct IUnknown { virtual HRESULT QueryInterface(REFIID, void**) = 0; virtual unsigned long AddRef() = 0; virtual unsigned long Release() = 0; };
-struct IDirect3DVertexShader9 : IUnknown {};
-struct IDirect3DPixelShader9 : IUnknown {};
-struct IDirect3DBaseTexture9 : IUnknown {};
-struct IDirect3DIndexBuffer9 : IUnknown {};
-struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9 {};
+// Daqui em diante, o que só a gravação de um quadro usa responde "não dá" se o teste não disser outra coisa.
+#define NAO_DA { return D3DERR_NOTAVAILABLE; }
+struct IDirect3DVertexShader9 : IUnknown { virtual HRESULT GetFunction(void*,UINT*) NAO_DA };
+struct IDirect3DPixelShader9 : IUnknown { virtual HRESULT GetFunction(void*,UINT*) NAO_DA };
+struct IDirect3DBaseTexture9 : IUnknown {
+    virtual D3DRESOURCETYPE GetType() { return D3DRTYPE_TEXTURE; }
+    virtual DWORD GetLevelCount() { return 1; }
+};
+struct IDirect3DIndexBuffer9 : IUnknown {
+    virtual HRESULT GetDesc(D3DINDEXBUFFER_DESC*) NAO_DA
+    virtual HRESULT Lock(UINT,UINT,void**,DWORD) NAO_DA
+    virtual HRESULT Unlock() NAO_DA
+};
+struct IDirect3DCubeTexture9 : IDirect3DBaseTexture9 {
+    virtual HRESULT GetLevelDesc(UINT,D3DSURFACE_DESC*) NAO_DA
+    virtual HRESULT GetCubeMapSurface(D3DCUBEMAP_FACES,UINT,IDirect3DSurface9**) NAO_DA
+};
+struct IDirect3DVolumeTexture9 : IDirect3DBaseTexture9 {
+    virtual HRESULT GetLevelDesc(UINT,D3DVOLUME_DESC*) NAO_DA
+    virtual HRESULT LockBox(UINT,D3DLOCKED_BOX*,const void*,DWORD) NAO_DA
+    virtual HRESULT UnlockBox(UINT) NAO_DA
+};
 enum D3DTRANSFORMSTATETYPE : unsigned { D3DTS_VIEW = 2 };
 struct D3DMATRIX { float m[4][4]; };
 struct D3DRECT { LONG x1, y1, x2, y2; };
 struct IDirect3DTexture9 : IDirect3DBaseTexture9 {
     virtual HRESULT GetSurfaceLevel(UINT,IDirect3DSurface9**) = 0;
+    virtual HRESULT GetLevelDesc(UINT,D3DSURFACE_DESC*) NAO_DA
 };
 struct IDirect3DQuery9 : IUnknown {
     virtual HRESULT Issue(DWORD) = 0;
     virtual HRESULT GetData(void*,DWORD,DWORD) = 0;
 };
-struct IDirect3DVertexBuffer9 : IUnknown {};
-struct IDirect3DVertexDeclaration9 : IUnknown {};
+struct IDirect3DVertexBuffer9 : IUnknown {
+    virtual HRESULT GetDesc(D3DVERTEXBUFFER_DESC*) NAO_DA
+    virtual HRESULT Lock(UINT,UINT,void**,DWORD) NAO_DA
+    virtual HRESULT Unlock() NAO_DA
+};
+struct IDirect3DVertexDeclaration9 : IUnknown { virtual HRESULT GetDeclaration(D3DVERTEXELEMENT9*,UINT*) NAO_DA };
 struct IDirect3D9 : IUnknown {
     virtual void vago_RegisterSoftwareDevice() { __builtin_trap(); }
     virtual void vago_GetAdapterCount() { __builtin_trap(); }
@@ -109,7 +140,7 @@ struct IDirect3DSurface9 : IUnknown {
     virtual void vago_GetPriority() { __builtin_trap(); }
     virtual void vago_PreLoad() { __builtin_trap(); }
     virtual void vago_GetType() { __builtin_trap(); }
-    virtual void vago_GetContainer() { __builtin_trap(); }
+    virtual HRESULT GetContainer(REFIID,void**) NAO_DA
     virtual HRESULT GetDesc(D3DSURFACE_DESC*) = 0;
     virtual HRESULT LockRect(D3DLOCKED_RECT*,const RECT*,DWORD) = 0;
     virtual HRESULT UnlockRect() = 0;
@@ -156,14 +187,14 @@ struct IDirect3DDevice9 : IUnknown {
     virtual HRESULT CreateCubeTexture(UINT,UINT,DWORD,D3DFORMAT,D3DPOOL,IDirect3DCubeTexture9**,HANDLE*) = 0;
     virtual HRESULT CreateVertexBuffer(UINT,DWORD,DWORD,D3DPOOL,IDirect3DVertexBuffer9**,HANDLE*) = 0;
     virtual HRESULT CreateIndexBuffer(UINT,DWORD,D3DFORMAT,D3DPOOL,IDirect3DIndexBuffer9**,HANDLE*) = 0;
-    virtual void vago_CreateRenderTarget() { __builtin_trap(); }
+    virtual HRESULT CreateRenderTarget(UINT,UINT,D3DFORMAT,D3DMULTISAMPLE_TYPE,DWORD,BOOL,IDirect3DSurface9**,HANDLE*) NAO_DA
     virtual void vago_CreateDepthStencilSurface() { __builtin_trap(); }
     virtual HRESULT UpdateSurface(IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const POINT*) = 0;
     virtual HRESULT UpdateTexture(IDirect3DBaseTexture9*,IDirect3DBaseTexture9*) = 0;
-    virtual void vago_GetRenderTargetData() { __builtin_trap(); }
+    virtual HRESULT GetRenderTargetData(IDirect3DSurface9*,IDirect3DSurface9*) NAO_DA
     virtual void vago_GetFrontBufferData() { __builtin_trap(); }
     virtual HRESULT StretchRect(IDirect3DSurface9*,const RECT*,IDirect3DSurface9*,const RECT*,D3DTEXTUREFILTERTYPE) = 0;
-    virtual void vago_ColorFill() { __builtin_trap(); }
+    virtual HRESULT ColorFill(IDirect3DSurface9*,const RECT*,D3DCOLOR) NAO_DA
     virtual HRESULT CreateOffscreenPlainSurface(UINT,UINT,D3DFORMAT,D3DPOOL,IDirect3DSurface9**,HANDLE*) = 0;
     virtual HRESULT SetRenderTarget(DWORD,IDirect3DSurface9*) = 0;
     virtual HRESULT GetRenderTarget(DWORD,IDirect3DSurface9**) = 0;
@@ -173,18 +204,18 @@ struct IDirect3DDevice9 : IUnknown {
     virtual HRESULT EndScene() = 0;
     virtual HRESULT Clear(DWORD,const D3DRECT*,DWORD,D3DCOLOR,float,DWORD) = 0;
     virtual HRESULT SetTransform(D3DTRANSFORMSTATETYPE,const D3DMATRIX*) = 0;
-    virtual void vago_GetTransform() { __builtin_trap(); }
+    virtual HRESULT GetTransform(D3DTRANSFORMSTATETYPE,D3DMATRIX*) NAO_DA
     virtual void vago_MultiplyTransform() { __builtin_trap(); }
     virtual HRESULT SetViewport(const D3DVIEWPORT9*) = 0;
     virtual HRESULT GetViewport(D3DVIEWPORT9*) = 0;
-    virtual void vago_SetMaterial() { __builtin_trap(); }
-    virtual void vago_GetMaterial() { __builtin_trap(); }
+    virtual HRESULT SetMaterial(const D3DMATERIAL9*) NAO_DA
+    virtual HRESULT GetMaterial(D3DMATERIAL9*) NAO_DA
     virtual void vago_SetLight() { __builtin_trap(); }
     virtual void vago_GetLight() { __builtin_trap(); }
     virtual void vago_LightEnable() { __builtin_trap(); }
     virtual void vago_GetLightEnable() { __builtin_trap(); }
-    virtual void vago_SetClipPlane() { __builtin_trap(); }
-    virtual void vago_GetClipPlane() { __builtin_trap(); }
+    virtual HRESULT SetClipPlane(DWORD,const float*) NAO_DA
+    virtual HRESULT GetClipPlane(DWORD,float*) NAO_DA
     virtual HRESULT SetRenderState(D3DRENDERSTATETYPE,DWORD) = 0;
     virtual HRESULT GetRenderState(D3DRENDERSTATETYPE,DWORD*) = 0;
     virtual void vago_CreateStateBlock() { __builtin_trap(); }
@@ -194,7 +225,7 @@ struct IDirect3DDevice9 : IUnknown {
     virtual void vago_GetClipStatus() { __builtin_trap(); }
     virtual HRESULT GetTexture(DWORD,IDirect3DBaseTexture9**) = 0;
     virtual HRESULT SetTexture(DWORD,IDirect3DBaseTexture9*) = 0;
-    virtual void vago_GetTextureStageState() { __builtin_trap(); }
+    virtual HRESULT GetTextureStageState(DWORD,D3DTEXTURESTAGESTATETYPE,DWORD*) NAO_DA
     virtual HRESULT SetTextureStageState(DWORD,D3DTEXTURESTAGESTATETYPE,DWORD) = 0;
     virtual HRESULT GetSamplerState(DWORD,D3DSAMPLERSTATETYPE,DWORD*) = 0;
     virtual HRESULT SetSamplerState(DWORD,D3DSAMPLERSTATETYPE,DWORD) = 0;
@@ -223,26 +254,26 @@ struct IDirect3DDevice9 : IUnknown {
     virtual HRESULT SetVertexShader(IDirect3DVertexShader9*) = 0;
     virtual HRESULT GetVertexShader(IDirect3DVertexShader9**) = 0;
     virtual HRESULT SetVertexShaderConstantF(UINT,const float*,UINT) = 0;
-    virtual void vago_GetVertexShaderConstantF() { __builtin_trap(); }
+    virtual HRESULT GetVertexShaderConstantF(UINT,float*,UINT) NAO_DA
     virtual HRESULT SetVertexShaderConstantI(UINT,const int*,UINT) = 0;
-    virtual void vago_GetVertexShaderConstantI() { __builtin_trap(); }
+    virtual HRESULT GetVertexShaderConstantI(UINT,int*,UINT) NAO_DA
     virtual HRESULT SetVertexShaderConstantB(UINT,const BOOL*,UINT) = 0;
-    virtual void vago_GetVertexShaderConstantB() { __builtin_trap(); }
+    virtual HRESULT GetVertexShaderConstantB(UINT,BOOL*,UINT) NAO_DA
     virtual HRESULT SetStreamSource(UINT,IDirect3DVertexBuffer9*,UINT,UINT) = 0;
     virtual HRESULT GetStreamSource(UINT,IDirect3DVertexBuffer9**,UINT*,UINT*) = 0;
     virtual HRESULT SetStreamSourceFreq(UINT,UINT) = 0;
     virtual HRESULT GetStreamSourceFreq(UINT,UINT*) = 0;
     virtual HRESULT SetIndices(IDirect3DIndexBuffer9*) = 0;
-    virtual void vago_GetIndices() { __builtin_trap(); }
+    virtual HRESULT GetIndices(IDirect3DIndexBuffer9**) NAO_DA
     virtual HRESULT CreatePixelShader(const DWORD*,IDirect3DPixelShader9**) = 0;
     virtual HRESULT SetPixelShader(IDirect3DPixelShader9*) = 0;
     virtual HRESULT GetPixelShader(IDirect3DPixelShader9**) = 0;
     virtual HRESULT SetPixelShaderConstantF(UINT,const float*,UINT) = 0;
-    virtual void vago_GetPixelShaderConstantF() { __builtin_trap(); }
+    virtual HRESULT GetPixelShaderConstantF(UINT,float*,UINT) NAO_DA
     virtual HRESULT SetPixelShaderConstantI(UINT,const int*,UINT) = 0;
-    virtual void vago_GetPixelShaderConstantI() { __builtin_trap(); }
+    virtual HRESULT GetPixelShaderConstantI(UINT,int*,UINT) NAO_DA
     virtual HRESULT SetPixelShaderConstantB(UINT,const BOOL*,UINT) = 0;
-    virtual void vago_GetPixelShaderConstantB() { __builtin_trap(); }
+    virtual HRESULT GetPixelShaderConstantB(UINT,BOOL*,UINT) NAO_DA
     virtual void vago_DrawRectPatch() { __builtin_trap(); }
     virtual void vago_DrawTriPatch() { __builtin_trap(); }
     virtual void vago_DeletePatch() { __builtin_trap(); }

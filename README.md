@@ -1,6 +1,6 @@
 # ARCSPOT Launcher
 
-A graphics layer, frame profiler and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++ and C#.
+A graphics layer, frame profiler, frame capture tool and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++ and C#.
 
 The layer sits between the game and Direct3D 9. It measures every frame on the CPU and the GPU, works out which one is holding the frame rate back, and draws its own overlay, menu and image effects inside the game.
 
@@ -10,6 +10,7 @@ The layer sits between the game and Direct3D 9. It measures every frame on the C
 - **Benchmark recording:** one key starts and stops a run. Results go to CSV with the mods, graphics API and resolution used.
 - **API X-ray:** counts the game's calls to the 134 Direct3D 9 device functions and times 39 of them. When it is off, the game uses a function table with no counters in it.
 - **Frame timeline:** records up to 300 frames or 5 seconds, pass by pass, on the CPU and the GPU, and opens in [Perfetto](https://ui.perfetto.dev).
+- **Frame capture and replay:** saves one whole frame (commands, textures, buffers, shaders and the state left by earlier frames), redraws it outside the game, compares the image pixel by pixel and times it over and over.
 - **Bottleneck diagnosis:** reads the timeline and reports whether the GPU, the CPU or the display is the limit, or says it can't tell.
 - **Image effects:** sharpness, brightness, contrast and saturation in a single HLSL pass.
 - **Resolution scaling:** the game renders at a lower resolution and the layer upscales it with a Catmull-Rom filter.
@@ -40,11 +41,13 @@ flowchart LR
     A --> F["FusionFix d3d9.dll"]
     F --> D["Direct3D 9 or Vulkan"]
     A -- "benchmark CSV" --> L
+    A -- "quadro.arcq" --> R["ArcspotRepetir.exe<br/>replay, compare, time"]
 ```
 
 - **A private wrapper object instead of a shared vtable hook.** An early version patched the function table that every device in the process shares. Another program hooked it too, and the two called each other until the stack ran out. Now only the game sees the layer's object.
 - **Generated thunks.** Five device functions are handled by the layer. The rest go through 19-byte x86 stubs generated at startup.
 - **Leave the game's state alone.** The overlay is copied without touching any render state. The effects save, change and restore only what they need.
+- **A replay has to prove itself.** The capture stores the image the game produced. Timings only count if the replayed image matches it, and the replay also has to give the same image on its first and last pass.
 - **Never stall for the GPU timer.** Timestamp queries rotate through four slots and are read a few frames later.
 - **Fail open.** If an effect or the scaler fails, the game carries on with its own image and the reason goes to a log.
 
@@ -57,15 +60,22 @@ sudo apt install g++-multilib mono-mcs mono-runtime glslang-tools
 testes/testar.sh
 ```
 
-CI runs these tests on Linux, builds the 32-bit binaries on Windows and keeps them as a download on each run.
+A second suite uses real Direct3D 9 implementations: a small game is captured and replayed under Wine and under [DXVK](https://github.com/doitsujin/dxvk), and the images must be identical.
+
+```bash
+testes/testar_real.sh [path to DXVK's 32-bit d3d9.dll]
+```
+
+CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps them as a download on each run.
 
 ## Status
 
-Current version: **0.8.1**.
+Current version: **1.0.0**.
 
 | | |
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
+| Frame capture and replay (1.0.0) | Identical images with a test program on Wine and DXVK, up to 9,523 draws; not yet tried in the game |
 | Corrected diagnosis (0.8.1) | Passes the automated tests; not yet confirmed in the game |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
@@ -81,12 +91,11 @@ Single-player only: the launcher refuses a folder that contains the `GTRFClient.
 
 ## Roadmap
 
-1. **Capture and replay:** save one frame's commands and redraw them outside the game, for a repeatable benchmark.
-2. **Draw optimization:** remove redundant commands and batch similar draws. The 1920x1080 recording has about 9,600 draws per frame.
-3. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
-4. **New graphics:** better shadows and temporal upscaling.
+1. **Draw optimization:** remove redundant commands and batch similar draws. The 1920x1080 recording has about 9,600 draws per frame.
+2. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
+3. **New graphics:** better shadows and temporal upscaling.
 
-These are plans; none of them is built yet.
+These are plans; none of them is built yet. The details are in the [technical plan](docs/PLANO.md) (Portuguese).
 
 ## Code map
 
@@ -95,9 +104,10 @@ The code, comments and in-game text are in Portuguese.
 | Folder | Contents |
 |---|---|
 | [`camada`](camada) | The graphics layer (C++17, HLSL) |
+| [`repetidor`](repetidor) | The frame replayer (C++17) |
 | [`launcher`](launcher) | The launcher (C#, Windows Forms) |
 | [`testes`](testes) | Tests, the fake Direct3D 9 device and recorded data |
-| [`docs`](docs) | [Manual](docs/MANUAL.md), [architecture](docs/ARQUITETURA.md) and [bugs and lessons](docs/DEFEITOS.md) |
+| [`docs`](docs) | [Manual](docs/MANUAL.md), [architecture](docs/ARQUITETURA.md), [technical plan](docs/PLANO.md) and [bugs and lessons](docs/DEFEITOS.md) |
 
 Version history: [MUDANCAS.md](MUDANCAS.md).
 

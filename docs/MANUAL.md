@@ -2,7 +2,7 @@
 
 [English overview](../README.md)
 
-Launcher e camada gráfica próprios para o **GTA IV** (Complete Edition, versão da Steam). A camada fica entre o jogo e o DirectX. Ela aplica efeitos na imagem, mostra um painel de desempenho, grava medições, tira um raio-x de como o jogo usa o DirectX e grava uma linha do tempo de cada quadro.
+Launcher e camada gráfica próprios para o **GTA IV** (Complete Edition, versão da Steam). A camada fica entre o jogo e o DirectX. Ela aplica efeitos na imagem, mostra um painel de desempenho, grava medições, tira um raio-x de como o jogo usa o DirectX, grava uma linha do tempo de cada quadro e guarda um quadro inteiro para redesenhar fora do jogo.
 
 Não contém nenhum arquivo do jogo e não troca nenhum: entra como um plugin carregado pelo [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix). Use só na cópia de um jogador. O launcher recusa a pasta que tiver o `GTRFClient.asi`, para não mexer no multiplayer.
 
@@ -20,7 +20,7 @@ Precisa do FusionFix instalado no jogo.
 
 | No jogo | |
 |---|---|
-| **F7** | Abre e fecha o menu (efeitos, raio-x e linha do tempo) |
+| **F7** | Abre e fecha o menu (efeitos, raio-x, linha do tempo e gravar quadro) |
 | **F6** | No menu: desce uma linha |
 | **F4** e **F5** | No menu: menos e mais. Segurar vai mais rápido |
 | **F8** | Mostra e esconde o painel |
@@ -104,6 +104,31 @@ Junto com a linha do tempo, a camada grava `arcspot\linha_do_tempo.txt`, que dá
 
 O arquivo traz também os tempos do quadro (medianas), os engasgos e onde cada um foi parar, e uma tabela com o que cada alvo de desenho custa no processador e na placa.
 
+## Gravar um quadro e repetir fora do jogo
+
+Guarda um quadro inteiro do GTA IV e redesenha ele sem o jogo. Serve para medir uma mudança sempre com a mesma cena, o que dentro do jogo não dá para fazer.
+
+1. No jogo, pare num lugar pesado. F7, F6 até **GRAVAR QUADRO** e F5.
+2. O jogo para por alguns segundos e depois avisa **QUADRO SALVO**.
+3. Feche o jogo, para os dois não dividirem a placa.
+4. No launcher, clique em **Repetir quadro**.
+
+O resultado sai na pasta `arcspot`:
+
+- **`quadro.txt`:** se a imagem saiu igual à do jogo, quanto tempo o quadro leva no processador e na placa, e quantos pedidos não mudam nada.
+- **`quadro_jogo.png` e `quadro_repetido.png`:** a imagem do jogo e a redesenhada.
+- **`quadro_diferenca.png`:** preta onde as duas são iguais.
+
+| Imagem | Quer dizer |
+|---|---|
+| **IDENTICA** | Todos os pontos são iguais |
+| **IGUAL (so arredondamento)** ou **QUASE IGUAL** | Diferenças pequenas demais para ver |
+| **DIFERENTE** | Algo não foi gravado ou repetido direito. O `quadro.txt` diz o que se sabe; as medidas não valem |
+
+Os tempos não viram FPS: falta neles a lógica do jogo e o tempo que ele gasta escrevendo nos buffers.
+
+**Não publique o `quadro.arcq`.** Ele leva texturas e shaders do jogo dentro, e pode passar de 100 MB.
+
 ## Ler o painel
 
 - **FPS (número grande):** quadros por segundo no último segundo, para reagir rápido.
@@ -134,6 +159,8 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 | `raio_x.txt` | O último raio-x: cada função do DirectX que o jogo usou |
 | `linha_do_tempo.json` | A última linha do tempo, para abrir no Perfetto |
 | `linha_do_tempo.txt` | O diagnóstico dela: quem segura o quadro e onde vai o tempo |
+| `quadro.arcq` | O último quadro gravado. Tem conteúdo do jogo: não publique |
+| `quadro.txt`, `quadro_*.png` | O resultado de repetir esse quadro |
 | `camada.log` | O que aconteceu na última vez que o jogo abriu |
 
 ## Se algo der errado
@@ -149,11 +176,12 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 ## Por dentro
 
 - [Arquitetura](ARQUITETURA.md): as partes do projeto e por que são assim.
+- [Plano técnico](PLANO.md): o quadro gravado e o caminho até o motor próprio.
 - [Defeitos](DEFEITOS.md): os que já apareceram, a causa e a lição de cada um.
 - [Mudanças](../MUDANCAS.md): o que entrou em cada versão.
 
-Os testes rodam sem o jogo e sem placa de vídeo, no Linux ou no WSL: `testes/testar.sh`.
+Os testes rodam sem o jogo e sem placa de vídeo, no Linux ou no WSL: `testes/testar.sh`. O `testes/testar_real.sh` usa também o Wine.
 
 ## Próximas etapas
 
-O roteiro está no [README](../README.md#roadmap).
+Estão no [plano técnico](PLANO.md).

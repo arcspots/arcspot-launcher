@@ -4,6 +4,7 @@
 
 #include "arquivos.h"
 #include "capa.h"
+#include "captura.h"
 #include "escala.h"
 #include "funcoes_d3d9.h"
 #include "quadro.h"
@@ -105,7 +106,7 @@ HRESULT STDMETHODCALLTYPE nosso_SwapPresent(Capa* eu, const RECT* de, const RECT
 
 // Quem está por trás do device? O FusionFix pode colocar Vulkan ou DirectX 12 no lugar do 9.
 // Olha uma função que nenhum mod costuma trocar; o Present de outro mod daria a resposta errada.
-std::string descobrir_api(void* device) {
+std::string descobrir_api(void* device, std::string& onde) {
     HMODULE dono = nullptr;
     wchar_t nome[1024] = L"";
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -114,7 +115,8 @@ std::string descobrir_api(void* device) {
     }
     const DWORD n = GetModuleFileNameW(dono, nome, 1024);
     const std::wstring caminho(nome, n < 1024 ? n : 0);
-    registrar("quem desenha: " + estreito(caminho));
+    onde = estreito(caminho);
+    registrar("quem desenha: " + onde);
     std::string arquivo = estreito(caminho.substr(caminho.find_last_of(L"\\/") + 1));
     for (char& c : arquivo) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -249,6 +251,16 @@ void** tabela_do_raio_x() {
 
 bool g_raio_x_ligado = false;
 
+// A de gravar um quadro. As funções que ela não grava são contadas, para o relatório dizer.
+void** tabela_da_captura() {
+    static void** const t = [] {
+        std::vector<Nossa> todas = funcoes_da_captura();
+        todas.insert(todas.end(), nossas_do_device().begin(), nossas_do_device().end());
+        return fazer_tabela(kDevice_total, todas, g_passaram_direto);
+    }();
+    return t;
+}
+
 HRESULT STDMETHODCALLTYPE nosso_GetDevice(Capa* eu, IDirect3DDevice9** saida) {
     const HRESULT hr = dentro<IDirect3DSwapChain9>(eu)->GetDevice(saida);
     if (SUCCEEDED(hr) && saida) *saida = vestir_como(*saida, tabela_do_device());
@@ -261,8 +273,9 @@ void receber_device(HRESULT hr, T** saida, const D3DPRESENT_PARAMETERS* pp, DWOR
         registrar(formatar("CreateDevice falhou: %#lx", static_cast<unsigned long>(hr)));
         return;
     }
-    const std::string api = descobrir_api(*saida);
-    if (api != "?") anotar_api(api);
+    std::string onde;
+    const std::string api = descobrir_api(*saida, onde);
+    if (api != "?") anotar_api(api, onde);
     T* const verdadeiro = *saida;
     *saida = vestir_como(verdadeiro, tabela_do_device());
     if (g_raio_x_ligado) trocar_tabelas(tabela_do_device(), tabela_do_raio_x());
@@ -321,6 +334,16 @@ bool ligar_raio_x(bool ligado) {
     trocar_tabelas(tabela_do_device(), raio);
     g_raio_x_ligado = ligado;
     registrar(ligado ? "raio-x ligado" : "raio-x desligado");
+    return true;
+}
+
+bool ligar_captura(bool ligada) {
+    void** const gravar = ligada ? tabela_da_captura() : nullptr;
+    if (ligada && !gravar) {
+        registrar("ERRO: sem memoria para gravar o quadro");
+        return false;
+    }
+    trocar_tabelas(tabela_do_device(), ligada ? gravar : g_raio_x_ligado ? tabela_do_raio_x() : nullptr);
     return true;
 }
 

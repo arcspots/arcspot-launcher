@@ -3,7 +3,7 @@
 ```
 ArcspotLauncher.exe            GTAIV.exe
   Janela.cs                      |  pede o Direct3D
-  Jogo.cs  --- copia --->   z_arcspot.asi (a camada)
+  Jogo.cs  --- copia --->   z_arcspot.asi (a camada) --- quadro.arcq ---> ArcspotRepetir.exe
                                  |  repassa
                              d3d9.dll do FusionFix
                                  |
@@ -25,6 +25,8 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 | `escala.h/.cpp` | A escala: decidir se amplia, abrir a placa no tamanho do monitor e dar ao jogo uma tela de mentira |
 | `linha_do_tempo.h/.cpp` | Gravar alguns segundos quadro a quadro, etapa por etapa, e escrever o arquivo do Perfetto |
 | `diagnostico.h/.cpp` | Dizer, a partir desses quadros, quem segura o quadro e onde vai o tempo. Só conta: sem Direct3D |
+| `captura.h/.cpp` | Gravar um quadro inteiro: cada pedido do jogo e tudo que ele usa |
+| `gravacao.h` | O formato do `quadro.arcq`, usado também pelo repetidor |
 | `funcoes_d3d9.h` | O nome de cada uma das 134 funções do device, na ordem da tabela |
 | `placa.h/.cpp` | Copiar para a tela, e usar a placa devolvendo tudo como estava |
 | `quadros.h` | A conta do FPS e do 1% low |
@@ -34,6 +36,19 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 | `queda.h/.cpp` | Anotar em que DLL o jogo caiu |
 
 `quadros.h`, `desenho.h`, `painel.h`, `menu.h` e `ajustes.h` não conhecem o Windows nem o Direct3D. São só conta, e por isso se testam sozinhos.
+
+## O repetidor
+
+`ArcspotRepetir.exe` abre o `quadro.arcq` e redesenha o quadro sem o jogo.
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `leitura.h/.cpp` | Ler e conferir o arquivo, marcar os pedidos repetidos à toa e resolver os buffers reescritos no meio do quadro. Sem Direct3D |
+| `repetir.h/.cpp` | Criar os recursos, repetir os pedidos, medir e ler a imagem |
+| `relatorio.h/.cpp` | Comparar as imagens e escrever o `quadro.txt`. Sem Direct3D |
+| `principal.cpp` | A linha de comando e os arquivos PNG |
+
+O formato, a prova de que a imagem é a mesma e os limites estão no [plano técnico](PLANO.md).
 
 ## Um quadro
 
@@ -61,6 +76,12 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 
 **O diagnóstico decide quadro a quadro, e a gravação inteira desempata.** Um quadro é da placa se só ela ocupou 90% dele ou mais; do processador se só a thread que desenha trabalhou 90% ou mais; da tela se nenhum dos dois. Com os dois cheios, o quadro sozinho engana, porque o tempo da placa inclui o que ela espera por pedidos. Aí: se um décimo dos quadros espera mais de 1 ms no Present, é a placa; se não, e o tempo da placa segue o de uma placa de faz de conta que só espera pedidos (correlação de 0,7 ou mais), é o processador; se não confirma, são os dois. O veredito é o mais comum. Sem o tempo da placa, uma espera no Present não é chamada de placa nem de tela. A regra foi conferida com três gravações do GTA IV de verdade, guardadas em `testes/dados`. O 0,7 foi escolhido entre elas (0,95 com o processador segurando, 0,14 com a placa), então é um palpite razoável, não uma constante provada.
 
+**Gravar um quadro também é só trocar de tabela.** A capa ganhou uma terceira tabela, a da gravação, que vale por um quadro. Fora dele, nenhuma função do jogo passa por código da gravação.
+
+**A gravação começa no fim de um `Present` e acaba no começo do seguinte.** Assim ela pega exatamente o que o jogo pediu, sem o painel nem os efeitos. Com a escala ligada, guarda a tela em que o jogo desenha, e não a do monitor.
+
+**O repetidor usa a mesma `d3d9.dll` do jogo.** Com o FusionFix em Vulkan, o quadro foi feito pelo DXVK dele; repetir por outro caminho mediria outra coisa.
+
 **Escala só em tela cheia.** Em janela, o GTA IV pede um `Reset` no tamanho da área da janela. Aumentar a janela faria ele desenhar no tamanho do monitor de novo.
 
 **Se a escala falhar, o jogo segue como pediu.** Se a placa não abre no tamanho do monitor, ou a tela de mentira não é criada, o `CreateDevice` ou o `Reset` é refeito com o que o jogo pediu, e a escala fica desligada até um device novo. Se a passada falhar num quadro, um `StretchRect` linear amplia: a tela nunca fica sem a imagem.
@@ -85,7 +106,10 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 - **`teste_camada.cpp`:** a camada inteira dentro de um programa no formato real do Windows. Depois de cada quadro, compara todos os ajustes da placa com os de antes. Confere que cada função do raio-x chega na função certa. Roda de novo com o AddressSanitizer.
 - **`glslangValidator`**, se estiver instalado: compila o `efeitos.hlsl` antes do Windows, para pegar erro de escrita no shader.
 - **`conferir_linha_do_tempo.py`:** abre a linha do tempo que o teste gravou e confere o que o Perfetto exige: cada trecho inteiro dentro do de fora, em cada thread, e cada quadro da placa igual à soma das suas etapas. E confere que o diagnóstico ao lado conta os mesmos quadros, com a mesma mediana.
+- **`teste_quadro.cpp`:** ler, conferir e contar um quadro gravado. O arquivo é cortado e estragado em cada um dos seus bytes, e o leitor não pode sair da memória dele.
 - **`teste_vigia.cpp`:** outros programas pendurados no mesmo jogo.
 - **`TesteLauncher.cs`:** os arquivos do jogo, em uma pasta de mentira. Compara a pasta inteira antes e depois.
 
-O que eles não cobrem: o compilador da Microsoft, uma placa de verdade e o próprio jogo. Isso se confere compilando e jogando.
+`testes/testar_real.sh` é outro teste, com um Direct3D 9 de verdade. Um programa pequeno (`testes/real/jogo.cpp`) desenha sombras, dois alvos ao mesmo tempo, instâncias, buffers em fila e uma imagem que depende do quadro anterior. A camada grava um quadro dele, o repetidor redesenha, e a imagem tem que sair idêntica no Wine e no DXVK. Ele também confere que gravar não muda os quadros seguintes.
+
+O que eles não cobrem: uma placa de vídeo de verdade e o próprio jogo. Isso se confere compilando e jogando.

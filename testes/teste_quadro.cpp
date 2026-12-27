@@ -1,0 +1,259 @@
+// O arquivo do quadro gravado: ler, preparar os pedidos, achar os repetidos e escrever o relatório.
+// Os arquivos são montados aqui, pedido por pedido.
+#include "../repetidor/leitura.h"
+#include "../repetidor/relatorio.h"
+#include "comum.h"
+
+using namespace arc;
+using namespace arc::quadro_gravado;
+
+namespace {
+
+uint32_t pos(const char* nome) { return static_cast<uint32_t>(posicao_de(nome)); }
+
+struct Arquivo {
+    std::vector<uint8_t> b;
+    uint32_t recursos = 0;
+    Arquivo() {
+        bytes(kMarca, 8);
+        bytes(&kFormato, 4);
+    }
+    void bytes(const void* p, size_t n) { b.insert(b.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); }
+    void bloco(uint32_t tipo, const Pacote& p) {
+        const Bloco c = {tipo, static_cast<uint32_t>(p.tamanho())};
+        bytes(&c, sizeof c);
+        bytes(p.dados(), p.tamanho());
+    }
+    template <class... A>
+    void pedir(const char* nome, A... a) { bloco(pos(nome), Pacote().por(a...)); }
+    uint32_t recurso(Classe classe, uint32_t largura, uint32_t altura = 1, uint32_t formato = 22, uint32_t uso = 0, uint32_t niveis = 1) {
+        const Recurso r = {++recursos, classe, largura, altura, 1, niveis, uso, formato, 0, 0, 0};
+        bloco(kRecurso, Pacote().bytes(&r, sizeof r));
+        return r.id;
+    }
+    void conteudo(uint32_t id, const std::vector<uint8_t>& v) {
+        bloco(kConteudo, Pacote().por(id, 0u, 0u, 1u, static_cast<uint32_t>(v.size())).bytes(v.data(), v.size()));
+    }
+    void mudou(uint32_t id, uint32_t inicio, const std::vector<uint8_t>& v) { bloco(kMudou, Pacote().por(id, inicio).bytes(v.data(), v.size())); }
+    void fim() {
+        const std::string t = "versao=1.0.0\napi=Vulkan\nresolucao=2x2\nmods=nenhum\naviso=algo (3)\n";
+        bloco(kTexto, Pacote().bytes(t.data(), t.size()));
+        bloco(kFim, Pacote());
+    }
+};
+
+std::string ler(const std::vector<uint8_t>& b, Gravacao& g, const Receptor& quem = {}) {
+    std::FILE* f = std::tmpfile();
+    if (!b.empty()) std::fwrite(b.data(), 1, b.size(), f);
+    std::rewind(f);
+    const std::string erro = ler_gravacao(f, g, quem);
+    std::fclose(f);
+    return erro;
+}
+
+constexpr uint32_t kDinamico = 0x208;
+
+// Um quadro pequeno com um pouco de tudo.
+Arquivo completo() {
+    Arquivo a;
+    const uint32_t tela = a.recurso(kTela, 2, 2);
+    const uint32_t vb = a.recurso(kVertices, 64, 1, 0, kDinamico);
+    a.conteudo(vb, std::vector<uint8_t>(64, 1));
+    a.pedir("SetRenderTarget", 0u, tela, 0u, 0u);
+    a.pedir("SetStreamSource", 0u, vb, 0u, 8u);
+    a.bloco(kComeco, Pacote());
+    a.pedir("SetRenderState", 7u, 1u);
+    a.pedir("DrawPrimitive", 4u, 0u, 1u);
+    a.mudou(vb, 0, std::vector<uint8_t>(8, 9));
+    a.pedir("DrawPrimitive", 4u, 0u, 1u);
+    const uint32_t cabeca[4] = {2, 2, 22, 8};
+    a.bloco(kImagem, Pacote().bytes(cabeca, 16).bytes(std::vector<uint8_t>(16, 50).data(), 16));
+    a.fim();
+    return a;
+}
+
+std::vector<bool> repetidos(const Gravacao& g) {
+    std::vector<bool> r;
+    for (const Pedido& q : g.quadro) r.push_back(q.repetido);
+    return r;
+}
+
+}  // namespace
+
+TESTE("quadro: um arquivo inteiro e lido, com textos, avisos e imagem") {
+    Gravacao g;
+    int conteudos = 0;
+    Receptor quem;
+    quem.conteudo = [&](const Conteudo& c, const uint8_t* p) { conteudos += c.id == 2 && p[63] == 1; };
+    EXIGE(ler(completo().b, g, quem) == "" && conteudos == 1 && g.recursos.size() == 2);
+    EXIGE(g.textos["api"] == "Vulkan" && g.avisos.size() == 1 && g.imagem.largura == 2 && g.imagem.bytes.size() == 16);
+    EXIGE(g.ajustes.size() == 2 && g.quadro.size() == 4);
+}
+
+TESTE("quadro: cortado em qualquer ponto, avisa que esta incompleto") {
+    const std::vector<uint8_t> b = completo().b;
+    for (size_t n = 0; n < b.size(); ++n) {
+        Gravacao g;
+        EXIGE(ler({b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n)}, g) != "");
+    }
+}
+
+TESTE("quadro: estragado em qualquer byte, nunca le fora do lugar") {
+    const std::vector<uint8_t> b = completo().b;
+    for (size_t i = 0; i < b.size(); ++i) {
+        for (const int v : {0x00, 0x7F, 0xFF, 0x01}) {
+            std::vector<uint8_t> ruim = b;
+            ruim[i] = static_cast<uint8_t>(ruim[i] ^ v);
+            Gravacao g;
+            if (ler(ruim, g) == "") relatorio(g, {});  // o que passou ainda tem que dar para usar
+        }
+    }
+}
+
+TESTE("quadro: um pedido que usa o que nao foi gravado e recusado") {
+    for (const char* nome : {"SetTexture", "SetStreamSource", "SetRenderTarget"}) {
+        Arquivo a;
+        a.recurso(kTela, 2, 2);
+        a.bloco(kComeco, Pacote());
+        if (std::string(nome) == "SetTexture") a.pedir(nome, 0u, 9u);
+        else a.pedir(nome, 0u, 9u, 0u, 0u);
+        a.fim();
+        Gravacao g;
+        EXIGE(ler(a.b, g) != "");
+    }
+}
+
+TESTE("quadro: escrever onde um desenho ja leu cria outra versao; onde ninguem leu, nao") {
+    Arquivo a;
+    a.recurso(kTela, 2, 2);
+    const uint32_t vb = a.recurso(kVertices, 64, 1, 0, kDinamico);
+    a.conteudo(vb, std::vector<uint8_t>(64, 1));
+    a.pedir("SetStreamSource", 0u, vb, 0u, 8u);
+    a.bloco(kComeco, Pacote());
+    a.mudou(vb, 0, std::vector<uint8_t>(24, 2));   // antes de qualquer desenho
+    a.pedir("DrawPrimitive", 4u, 0u, 1u);          // lê 0 a 24
+    a.mudou(vb, 24, std::vector<uint8_t>(24, 3));  // em fila: ninguém leu ainda
+    a.pedir("DrawPrimitive", 4u, 3u, 1u);
+    a.mudou(vb, 0, std::vector<uint8_t>(8, 4));    // deu a volta
+    a.pedir("DrawPrimitive", 4u, 0u, 1u);
+    a.fim();
+    Gravacao g;
+    EXIGE(ler(a.b, g) == "" && g.versoes.size() == 2);
+    const Versao &velha = g.versoes[0], &nova = g.versoes[1];
+    EXIGE(velha.id == vb && velha.bytes[0] == 2 && velha.bytes[24] == 3 && velha.bytes[48] == 1);
+    EXIGE(nova.id > kPrimeiraVersao && nova.original == vb && nova.bytes[0] == 4 && nova.bytes[8] == 2);
+    EXIGE(nova.bytes.size() == 24);  // só até onde o desenho lê
+    // Antes do último desenho entra um pedido nosso, que liga a versão nova. Ele não conta como do jogo.
+    EXIGE(g.quadro.size() == 4 && g.quadro[2].nosso && g.quadro[2].tipo == pos("SetStreamSource"));
+    EXIGE(ler_em<uint32_t>(g.numeros.data() + g.quadro[2].inicio, 4) == nova.id && contar(g).count(pos("SetStreamSource")) == 0);
+}
+
+TESTE("quadro: so e repetido o que a placa ja tinha") {
+    Arquivo a;
+    const uint32_t tela = a.recurso(kTela, 2, 2);
+    a.pedir("SetRenderState", 7u, 1u);
+    a.bloco(kComeco, Pacote());
+    a.pedir("SetRenderState", 7u, 1u);   // já estava nos ajustes: repetido
+    a.pedir("SetRenderState", 7u, 0u);
+    a.pedir("SetRenderState", 14u, 0u);  // outro ajuste, mesmo valor: não
+    a.pedir("SetRenderState", 7u, 0u);   // repetido
+    a.pedir("SetViewport", 0u, 0u, 1u, 1u, 0u, 0u);
+    a.pedir("SetViewport", 0u, 0u, 1u, 1u, 0u, 0u);  // repetido
+    a.pedir("SetRenderTarget", 0u, tela, 0u, 0u);
+    a.pedir("SetViewport", 0u, 0u, 1u, 1u, 0u, 0u);  // o alvo voltou a área ao tamanho dele: não é à toa
+    a.pedir("SetFVF", 2u);
+    a.pedir("SetVertexDeclaration", 0u);
+    a.pedir("SetFVF", 2u);                           // o outro tinha mudado o formato
+    a.fim();
+    Gravacao g;
+    EXIGE(ler(a.b, g) == "");
+    EXIGE((repetidos(g) == std::vector<bool>{true, false, false, true, false, true, false, false, false, false, false}));
+}
+
+TESTE("quadro: um desenho sem buffer solta o que estava ligado, entao ligar de novo nao e a toa") {
+    Arquivo a;
+    a.recurso(kTela, 2, 2);
+    const uint32_t vb = a.recurso(kVertices, 64), ib = a.recurso(kIndices, 64, 1, 101);
+    a.bloco(kComeco, Pacote());
+    const std::vector<uint8_t> pontos(12);
+    a.pedir("SetStreamSource", 0u, vb, 0u, 4u);
+    a.pedir("SetIndices", ib);
+    a.bloco(pos("DrawPrimitiveUP"), Pacote().por(4u, 1u, 4u).bytes(pontos.data(), 12));
+    a.pedir("SetStreamSource", 0u, vb, 0u, 4u);
+    a.pedir("SetIndices", ib);  // este continuava ligado
+    a.bloco(pos("DrawIndexedPrimitiveUP"), Pacote().por(4u, 0u, 3u, 1u, 101u, 4u, 6u).bytes(pontos.data(), 8).bytes(pontos.data(), 12));
+    a.pedir("SetIndices", ib);
+    a.fim();
+    Gravacao g;
+    EXIGE(ler(a.b, g) == "");
+    EXIGE((repetidos(g) == std::vector<bool>{false, false, false, false, true, false, false}));
+}
+
+TESTE("quadro: constantes so sao repetidas se todas ja tinham o mesmo valor") {
+    Arquivo a;
+    a.recurso(kTela, 2, 2);
+    a.bloco(kComeco, Pacote());
+    const auto por = [&](uint32_t inicio, std::vector<float> v) {
+        a.bloco(pos("SetPixelShaderConstantF"), Pacote().por(inicio, static_cast<uint32_t>(v.size() / 4)).bytes(v.data(), v.size() * 4));
+    };
+    por(2, {0, 0, 0, 0});              // zero, mas ninguém tinha dito: não é repetido
+    por(3, {1, 2, 3, 4});
+    por(2, {0, 0, 0, 0, 1, 2, 3, 4});  // as duas de uma vez: repetido
+    por(2, {0, 0, 0, 0, 1, 2, 3, 5});
+    por(1, {0, 0, 0, 0, 0, 0, 0, 0});  // a 1 ainda não se sabia
+    a.fim();
+    Gravacao g;
+    EXIGE(ler(a.b, g) == "");
+    EXIGE((repetidos(g) == std::vector<bool>{false, false, true, false, false}));
+}
+
+TESTE("quadro: os vertices que cada desenho le, com e sem instancias") {
+    Ligacoes l;
+    l.fluxos[0] = {5, 100, 10, 1};
+    std::vector<Faixa> f;
+    const auto junta = [&](const Faixa& x) { f.push_back(x); };
+    l.vertices(-2, 4, true, junta);
+    EXIGE(f.size() == 1 && f[0].de == 100 && f[0].ate == 140);
+    l.fluxos[0].frequencia = Ligacoes::kRepetido | 7;
+    l.fluxos[1] = {6, 0, 16, Ligacoes::kPorInstancia | 2};
+    f.clear();
+    l.vertices(3, 4, true, junta);
+    EXIGE(f[0].de == 130 && f[0].ate == 170 && f[1].de == 0 && f[1].ate == 64);  // 7 instâncias, uma troca a cada 2
+}
+
+TESTE("quadro: tamanho dos formatos, inclusive os comprimidos em nivel pequeno") {
+    constexpr uint32_t dxt1 = quatro_letras('D', 'X', 'T', '1'), dxt5 = quatro_letras('D', 'X', 'T', '5');
+    EXIGE(bytes_por_linha(dxt1, 64) == 128 && linhas(dxt1, 64) == 16 && bytes_por_linha(dxt5, 1) == 16 && linhas(dxt5, 2) == 1);
+    EXIGE(bytes_por_linha(113, 3) == 24 && linhas(21, 5) == 5 && bytes_por_linha(999, 5) == 0 && no_nivel(5, 9) == 1);
+}
+
+TESTE("quadro: a comparacao separa identica, arredondada e diferente") {
+    std::vector<uint8_t> a(400, 100), b = a, mapa;
+    EXIGE(veredito(comparar(a, b, &mapa)) == "IDENTICA" && mapa[0] == 0 && comparar(a, b, nullptr).psnr == 99);
+    b[0] = 102;
+    EXIGE(veredito(comparar(a, b, &mapa)) == "IGUAL (so arredondamento)" && mapa[0] == 16 && comparar(a, b, nullptr).iguais == 99);
+    b[0] = 200;
+    EXIGE(veredito(comparar(a, b, nullptr)) == "QUASE IGUAL" && aceitavel(comparar(a, b, nullptr)));
+    b[40] = 0;
+    EXIGE(veredito(comparar(a, b, nullptr)) == "DIFERENTE" && !aceitavel(comparar(a, b, nullptr)));
+    b[3] = 0;  // o quarto byte não é cor
+    EXIGE(comparar(a, b, nullptr).iguais == 98 && !aceitavel(comparar(a, {}, nullptr)));
+    EXIGE(mediana({3, 1, 2}) == 2 && mediana({4, 1, 2, 3}) == 2.5 && mediana({}) == 0);
+}
+
+TESTE("quadro: o relatorio conta os pedidos, as etapas e o que faltou") {
+    Gravacao g;
+    EXIGE(ler(completo().b, g) == "");
+    Resultado r;
+    r.placa = "GTX";
+    r.dll = "vulkan.dll";
+    r.inteiro = {10, 16, 20, 5};
+    r.enxuto = {9, -1, 20, 5};
+    r.problemas = {"nao criou"};
+    const std::string t = relatorio(g, r);
+    EXIGE(t.rfind("IMAGEM: SEM COMPARACAO\r\nQUADRO: 10.00 ms no processador\r\n", 0) == 0);
+    EXIGE(contem(t, "Os pedidos: 3, sendo 2 desenhos. Repetidos a toa: 0") && contem(t, "-10.0%") && contem(t, "algo (3)") && contem(t, "nao criou"));
+    EXIGE(contem(t, "    1  2x2 X8R8G8B8                              2         3          0"));
+}
+
+int main() { return rodar_testes(); }

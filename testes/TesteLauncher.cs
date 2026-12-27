@@ -195,17 +195,29 @@ static class TesteLauncher
             Exige(j.VersaoNoJogo == "0.4.0" && !j.CamadaDesatualizada(nova), "trocou");
         });
 
+        Teste("resume o quadro repetido, e nao inventa resultado de um arquivo estranho", () =>
+        {
+            Exige(j.ResumoDoQuadro() == null && j.QuadroGravado.EndsWith("quadro.arcq"), "sem arquivo");
+            Por(g + "/arcspot/quadro.txt", "IMAGEM: IDENTICA\r\nQUADRO: 5.21 ms no processador\r\n\r\nresto");
+            Exige(j.ResumoDoQuadro() == "Imagem identica, 5.21 ms no processador. Detalhes em quadro.txt.", "resumo");
+            Por(g + "/arcspot/quadro.txt", "ERRO: a gravacao esta incompleta\r\n");
+            Exige(j.ResumoDoQuadro() == "Não deu para repetir: a gravacao esta incompleta.", "erro");
+            Por(g + "/arcspot/quadro.txt", "outra coisa");
+            Exige(j.ResumoDoQuadro() == null, "estranho");
+            File.Delete(g + "/arcspot/quadro.txt");
+        });
+
         Teste("le as medicoes que a camada gravou, e pula linha estragada", () =>
         {
             File.Copy(Path.Combine(Path.GetTempPath(), "arcspot_teste/arcspot/medicoes.csv"), g + "/arcspot/medicoes.csv", true);
             var gravadas = j.Medicoes().Count;
             File.AppendAllText(g + "/arcspot/medicoes.csv", "linha quebrada;1\r\n2026-12-17 02:41;sem mods;Vulkan;1920x1080;60.2;3100;51.5;38.9;19.42;2.10\r\n");
             var m = j.Medicoes();
-            // as 6 da camada e a linha da versao antiga, que continua sendo lida
-            Exige(gravadas == 7 && m.Count == 8 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[6].UmPorcento == 40.0, "medicoes");
-            Exige(m[7].Fps == 35.1 && m[7].Data == "2026-12-17 13:37", "linha da versao antiga");
-            Exige(m[5].Mods == "Carros reais, teste + Efeitos" && m[4].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
-            Exige(m[3].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");
+            // as 7 da camada e a linha da versao antiga, que continua sendo lida
+            Exige(gravadas == 8 && m.Count == 9 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[7].UmPorcento == 40.0, "medicoes");
+            Exige(m[8].Fps == 35.1 && m[8].Data == "2026-12-17 13:37", "linha da versao antiga");
+            Exige(m[6].Mods == "Carros reais, teste + Efeitos" && m[5].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
+            Exige(m[4].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");
             Exige(m[1].Mods == "Carros reais, teste + Escala", "marca da escala");
         });
     }

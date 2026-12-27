@@ -16,7 +16,7 @@ void depois_de_apresentar(HRESULT hr, double entrou, double saiu);
 // O Direct3D recusa o Reset se sobrar algo nosso na placa.
 void antes_do_reset();
 
-// Quem desenha de verdade: DirectX 9, Vulkan, DirectX 12...
-void anotar_api(const std::string& api);
+// Quem desenha de verdade (DirectX 9, Vulkan, DirectX 12...) e o arquivo da DLL.
+void anotar_api(const std::string& api, const std::string& dll);
 
 }  // namespace arc

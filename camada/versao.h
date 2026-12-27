@@ -1,3 +1,3 @@
 #pragma once
 
-#define ARCSPOT_VERSAO "0.8.1"
+#define ARCSPOT_VERSAO "1.0.0"

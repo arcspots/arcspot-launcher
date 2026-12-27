@@ -6,6 +6,7 @@
 
 #include "../camada/ajustes.h"
 #include "../camada/capa.h"
+#include "../camada/captura.h"
 #include "../camada/escala.h"
 #include "../camada/funcoes_d3d9.h"
 #include "../camada/raio_x.h"
@@ -63,7 +64,9 @@ struct Jogo {
             const Ajuste antes = placa->ajuste;
             const int refs = placa->refs;
             EXIGE(device->Present(nullptr, nullptr, nullptr, nullptr) == placa->resposta);
-            EXIGE(placa->ajuste == antes && placa->referencias_em_dia() && placa->refs == refs);
+            // Durante a gravação de um quadro, a camada segura o que o jogo usa, só até o próximo Present.
+            const bool segurando = arc::captura().gravando();
+            EXIGE(placa->ajuste == antes && (segurando || placa->referencias_em_dia()) && placa->refs == refs);
         }
     }
     void apertar(int tecla, int vezes = 1) {
@@ -271,7 +274,7 @@ TESTE("painel: o que muda aparece na hora, e so fica folha do que esta na tela")
     j.apertar(VK_F6);  // a linha marcada desce: o menu muda
     j.quadros(5);
     EXIGE(j.placa->tela.px != antes);
-    j.apertar(VK_F6, 6);  // volta para a primeira linha
+    j.apertar(VK_F6, 7);  // volta para a primeira linha
     j.apertar(VK_F7);
     j.quadros(5);
     EXIGE(g_folhas < com_menu && g_folhas > 0);
@@ -419,7 +422,7 @@ TESTE("menu: segurar a tecla anda rapido, mas nao fica ligando e desligando") {
     g_falso.teclas[VK_F5] = false;
     j.quadros(1);
     EXIGE(j.placa->ultimos_ajustes[1] > 0.5f);
-    j.apertar(VK_F6, 5);  // volta para a linha que liga e desliga, passando pelo raio-x e a linha do tempo
+    j.apertar(VK_F6, 6);  // volta para a linha que liga e desliga, passando pelo raio-x e a linha do tempo
     const int antes = j.placa->desenhos;
     g_falso.teclas[VK_F5] = true;
     j.quadros(100);
@@ -644,7 +647,7 @@ TESTE("raio-x: desliga pelo menu, volta a tabela de sempre e grava o relatorio")
     const uint32_t antes = todas_as_vezes();
     j.quadros(10);
     EXIGE(todas_as_vezes() == antes);
-    j.apertar(VK_F6, 2);  // volta para a linha dos efeitos
+    j.apertar(VK_F6, 3);  // volta para a linha dos efeitos
     j.apertar(VK_F7);
     j.desenhos = j.ajustes = 0;
     j.placa->custo_do_desenho_ms = 0;
@@ -666,7 +669,7 @@ TESTE("raio-x: conta as chamadas que vem de outras threads do jogo") {
     // 10 chamadas em 11 quadros (o do F5 que desliga também conta).
     EXIGE(contem(r, "11 quadros") && contem(r, "  de outras threads          0.9 chamadas") && contem(r, "  espera no Present         4.00 ms"));
     EXIGE(contem(r, "CreateVertexBuffer                         0.9"));
-    j.apertar(VK_F6, 2);
+    j.apertar(VK_F6, 3);
     j.apertar(VK_F7);
 }
 
@@ -686,7 +689,7 @@ void gravar_linha(Jogo& j, double ms = 16) {
         }
         j.quadros(1, ms);
     }
-    j.apertar(VK_F6);
+    j.apertar(VK_F6, 2);
     j.apertar(VK_F7);
 }
 
@@ -717,7 +720,7 @@ TESTE("linha do tempo: trocar a resolucao no meio cancela, solta tudo da placa e
     j.reset(1920, 1080);  // falharia se sobrasse alguma consulta nossa
     EXIGE(contem(registro(), "linha do tempo cancelada") && capa_de(j.device)->tabela == capa_de(j.device)->base);
     j.quadros(5);
-    j.apertar(VK_F6);
+    j.apertar(VK_F6, 2);
     j.apertar(VK_F7);
     EXIGE(!contem(registro(), "linha do tempo salva"));
 }
@@ -751,6 +754,91 @@ TESTE("linha do tempo: grava 300 quadros etapa por etapa, com a placa e as outra
     j.antes_de_trocar = 0;
     j.desenhos = 0;
     j.placa->custo_do_desenho_ms = 0;
+}
+
+// ---------------------------------------------------------------- gravar um quadro
+
+// O conteúdo do que foi gravado é conferido em teste_quadro.cpp e, com um Direct3D de verdade, em
+// testar_real.sh. Aqui: o jogo recebe tudo de volta, dê certo ou não.
+void pedir_quadro(Jogo& j) {
+    j.apertar(VK_F7);
+    j.apertar(VK_F6, 7);
+    g_falso.teclas[VK_F5] = true;
+}
+void fechar_menu(Jogo& j) {
+    g_falso.teclas[VK_F5] = false;
+    j.quadros(1);
+    j.apertar(VK_F6);
+    j.apertar(VK_F7);
+}
+
+TESTE("gravar quadro: um quadro so vai para o arquivo, e o jogo volta a tabela de sempre") {
+    Jogo& j = jogo();
+    j.desenhos = 40;
+    j.etapas = true;
+    pedir_quadro(j);
+    const int pedindo = j.placa->do_jogo["DrawIndexedPrimitive"];
+    j.quadros(1);  // o que apertou a tecla: a gravação começa no fim dele
+    EXIGE(arc::captura().gravando() && capa_de(j.device)->tabela != capa_de(j.device)->base && !fs::exists(pasta() + "quadro.arcq"));
+    j.quadros(1);
+    EXIGE(!arc::captura().gravando() && capa_de(j.device)->tabela == capa_de(j.device)->base && j.placa->referencias_em_dia());
+    EXIGE(contem(registro(), "quadro salvo: " + std::to_string(j.desenhos) + " desenhos"));
+    EXIGE(j.placa->do_jogo["DrawIndexedPrimitive"] - pedindo == 2 * j.desenhos);
+    const std::string t = ler_arquivo(pasta() + "quadro.arcq");
+    EXIGE(t.substr(0, 8) == "ARCQUADR" && contem(t, "resolucao=1920x1080\n") && contem(t, "api=DirectX 9\n") && contem(t, "d3d9.dll\n"));
+    EXIGE(t.size() > 1920u * 1080 * 4 && !fs::exists(pasta() + "quadro.arcq.parte"));
+    j.desenhos = 0;
+    j.etapas = false;
+    fechar_menu(j);
+    fs::remove(pasta() + "quadro.arcq");
+}
+
+TESTE("gravar quadro: trocar a resolucao no meio cancela e solta tudo") {
+    Jogo& j = jogo();
+    pedir_quadro(j);
+    j.quadros(1);
+    EXIGE(arc::captura().gravando());
+    j.reset(1920, 1080);  // falharia com qualquer coisa ainda segura
+    EXIGE(!arc::captura().gravando() && capa_de(j.device)->tabela == capa_de(j.device)->base);
+    EXIGE(contem(registro(), "gravacao cancelada, a tela mudou no meio"));
+    EXIGE(!fs::exists(pasta() + "quadro.arcq") && !fs::exists(pasta() + "quadro.arcq.parte"));
+    fechar_menu(j);
+}
+
+TESTE("gravar quadro: com o disco cheio, avisa, nao deixa arquivo pela metade e o jogo segue") {
+    Jogo& j = jogo();
+    pedir_quadro(j);
+    j.quadros(1);
+    g_disco_cheio = true;
+    j.quadros(1);
+    g_disco_cheio = false;
+    EXIGE(!arc::captura().gravando() && capa_de(j.device)->tabela == capa_de(j.device)->base && j.placa->referencias_em_dia());
+    EXIGE(!fs::exists(pasta() + "quadro.arcq") && !fs::exists(pasta() + "quadro.arcq.parte"));
+    fechar_menu(j);
+}
+
+TESTE("gravar quadro: pedidos de outra thread passam, e ficam anotados") {
+    Jogo& j = jogo();
+    pedir_quadro(j);
+    j.quadros(1);
+    g_falso.thread = 7777;
+    j.device->SetRenderState(static_cast<D3DRENDERSTATETYPE>(200), 1200);
+    g_falso.thread = 4000;
+    j.quadros(1);
+    EXIGE(contem(ler_arquivo(pasta() + "quadro.arcq"), "aviso=pedidos de outras threads, que ficaram de fora (1)\n"));
+    fechar_menu(j);
+    fs::remove(pasta() + "quadro.arcq");
+}
+
+TESTE("gravar quadro: espera a medicao acabar, e nao entra nas contas dela") {
+    Jogo& j = jogo();
+    j.apertar(VK_F9);
+    pedir_quadro(j);
+    j.quadros(3);
+    EXIGE(!arc::captura().gravando() && !fs::exists(pasta() + "quadro.arcq") && contem(registro(), "ESPERE A OUTRA GRAVACAO ACABAR"));
+    fechar_menu(j);
+    j.apertar(VK_F9);
+    j.reset(1920, 1080);
 }
 
 TESTE("os nomes das funcoes batem com as posicoes que a camada usa") {
@@ -889,6 +977,18 @@ TESTE("escala: uma passada por quadro amplia, com ou sem os efeitos") {
     j.quadros(5);
     j.apertar(VK_F9);
     EXIGE(contem(ultima_medicao(), " + Escala;Vulkan;1600x900;") || contem(ultima_medicao(), " + Escala;DirectX 9;1600x900;"));
+}
+
+TESTE("gravar quadro: com a escala, grava a tela em que o jogo desenha, e nao a do monitor") {
+    Jogo& j = jogo();
+    pedir_quadro(j);
+    j.quadros(2);
+    const std::string t = ler_arquivo(pasta() + "quadro.arcq");
+    const arc::quadro_gravado::Recurso tela = arc::quadro_gravado::ler_em<arc::quadro_gravado::Recurso>(reinterpret_cast<const uint8_t*>(t.data()), 20);
+    EXIGE(tela.id == 1 && tela.classe == arc::quadro_gravado::kTela && tela.largura == 1600 && tela.altura == 900);
+    EXIGE(contem(t, "resolucao=1600x900\n"));
+    fechar_menu(j);
+    fs::remove(pasta() + "quadro.arcq");
 }
 
 TESTE("escala: a imagem e ampliada pela curva, sem andar meio ponto") {

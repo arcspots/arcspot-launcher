@@ -344,6 +344,24 @@ namespace Arcspot
             return lista;
         }
 
+        // ------------------------------------------------------------ o quadro gravado
+
+        public const string NomeDoRepetidor = "ArcspotRepetir.exe";
+
+        /// <summary>O quadro que a camada gravou no jogo, para repetir fora dele.</summary>
+        public string QuadroGravado { get { return Path.Combine(PastaArcspot, "quadro.arcq"); } }
+
+        /// <summary>O que o ArcspotRepetir concluiu, em uma linha. As duas primeiras linhas do quadro.txt são para isto.</summary>
+        public string ResumoDoQuadro()
+        {
+            var arquivo = Path.Combine(PastaArcspot, "quadro.txt");
+            if (!File.Exists(arquivo)) return null;
+            var linhas = File.ReadAllLines(arquivo, Encoding.UTF8);
+            if (linhas.Length > 0 && linhas[0].StartsWith("ERRO: ")) return "Não deu para repetir: " + linhas[0].Substring(6) + ".";
+            if (linhas.Length < 2 || !linhas[0].StartsWith("IMAGEM: ") || !linhas[1].StartsWith("QUADRO: ")) return null;
+            return "Imagem " + linhas[0].Substring(8).ToLowerInvariant() + ", " + linhas[1].Substring(8) + ". Detalhes em quadro.txt.";
+        }
+
         static bool Numero(string texto, out double valor)
         {
             return double.TryParse(texto, NumberStyles.Float, CultureInfo.InvariantCulture, out valor);

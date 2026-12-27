@@ -60,9 +60,18 @@ inline HRESULT descrever(const Pontos& p, D3DSURFACE_DESC* d) {
 
 // O quadro pronto e os outros alvos, que são do jogo.
 struct SuperficieDoJogo : Contado<IDirect3DSurface9>, Pontos {
-    HRESULT GetDesc(D3DSURFACE_DESC* d) override { return descrever(*this, d); }
+    DWORD uso = 1;  // D3DUSAGE_RENDERTARGET
+    HRESULT GetDesc(D3DSURFACE_DESC* d) override {
+        descrever(*this, d);
+        d->Usage = uso;
+        return D3D_OK;
+    }
     HRESULT LockRect(D3DLOCKED_RECT*, const RECT*, DWORD) override { EXIGE(!"a camada nao pode travar o que e do jogo"); return -1; }
     HRESULT UnlockRect() override { return -1; }
+};
+
+struct TexturaDoJogo : Contado<IDirect3DTexture9> {
+    HRESULT GetSurfaceLevel(UINT, IDirect3DSurface9**) override { return D3DERR_NOTAVAILABLE; }
 };
 
 // A folha onde a camada pinta o painel antes de copiar. Mora na memória comum, não na placa.
@@ -187,7 +196,7 @@ struct Placa : IDirect3DDevice9Ex {
     Troca troca{*this};
     SuperficieDoJogo tela, alvo, outro_alvo, profundidade;
     SuperficieDoJogo sombra;  // um alvo do jogo de outro tamanho e formato, para as etapas
-    Contado<IDirect3DBaseTexture9> textura;
+    TexturaDoJogo textura;
     Contado<IDirect3DVertexShader9> vs;
     Contado<IDirect3DPixelShader9> ps;
     Contado<IDirect3DVertexDeclaration9> formato;
@@ -196,6 +205,7 @@ struct Placa : IDirect3DDevice9Ex {
 
     Placa(UINT largura, UINT altura) {
         for (auto* s : {&tela, &alvo, &outro_alvo, &profundidade}) s->ajustar(largura, altura);
+        profundidade.uso = 2;
         sombra.ajustar(1024, 1024);
         sombra.formato = D3DFMT_R32F;
         for (unsigned i = 1; i <= 210; ++i) ajuste.estados[i] = 1000 + i;  // valores que a camada nunca usaria
@@ -264,6 +274,14 @@ struct Placa : IDirect3DDevice9Ex {
     }
 
     // ---- criar
+    HRESULT GetRenderTargetData(IDirect3DSurface9* de, IDirect3DSurface9* para) override {
+        auto* face = dynamic_cast<Face*>(de);  // a tela de mentira da escala é uma textura
+        auto* o = face ? static_cast<Pontos*>(face->dona) : dynamic_cast<Pontos*>(de);
+        auto* f = dynamic_cast<Folha*>(para);
+        EXIGE(o && f && o->largura == f->largura && o->altura == f->altura);
+        for (UINT y = 0; y < o->altura; ++y) memcpy(&f->px[y * (f->largura + Folha::kSobra)], &o->px[y * o->largura], o->largura * 4);
+        return D3D_OK;
+    }
     HRESULT CreateOffscreenPlainSurface(UINT l, UINT a, D3DFORMAT f, D3DPOOL onde, IDirect3DSurface9** s, HANDLE* h) override {
         EXIGE(l && a && onde == D3DPOOL_SYSTEMMEM && !h);
         auto* folha = new Folha;
@@ -375,9 +393,9 @@ struct Placa : IDirect3DDevice9Ex {
         return D3D_OK;
     }
     HRESULT SetSamplerState(DWORD i, D3DSAMPLERSTATETYPE q, DWORD v) override { EXIGE(i == 0); return mudar(ajuste.amostragem[q], v); }
-    HRESULT GetSamplerState(DWORD i, D3DSAMPLERSTATETYPE q, DWORD* v) override { EXIGE(i == 0); *v = ajuste.amostragem.at(q); return D3D_OK; }
+    HRESULT GetSamplerState(DWORD i, D3DSAMPLERSTATETYPE q, DWORD* v) override { if (i || !ajuste.amostragem.count(q)) return D3DERR_INVALIDCALL; *v = ajuste.amostragem.at(q); return D3D_OK; }
     HRESULT SetTexture(DWORD i, IDirect3DBaseTexture9* t) override { EXIGE(i == 0); return mudar(ajuste.textura, t); }
-    HRESULT GetTexture(DWORD i, IDirect3DBaseTexture9** t) override { EXIGE(i == 0); return emprestar(ajuste.textura, t); }
+    HRESULT GetTexture(DWORD i, IDirect3DBaseTexture9** t) override { if (i) { *t = nullptr; return D3DERR_INVALIDCALL; } return emprestar(ajuste.textura, t); }
     HRESULT SetVertexShader(IDirect3DVertexShader9* s) override { return mudar(ajuste.vs, s); }
     HRESULT GetVertexShader(IDirect3DVertexShader9** s) override { return emprestar(ajuste.vs, s); }
     HRESULT SetPixelShader(IDirect3DPixelShader9* s) override { return mudar(ajuste.ps, s); }
@@ -393,13 +411,13 @@ struct Placa : IDirect3DDevice9Ex {
         return mudar(ajuste.vertices, b);
     }
     HRESULT GetStreamSource(UINT i, IDirect3DVertexBuffer9** b, UINT* inicio, UINT* passo) override {
-        EXIGE(i == 0);
+        if (i) return D3DERR_INVALIDCALL;
         *inicio = ajuste.inicio;
         *passo = ajuste.passo;
         return emprestar(ajuste.vertices, b);
     }
     HRESULT SetStreamSourceFreq(UINT i, UINT f) override { EXIGE(i == 0); return mudar(ajuste.frequencia, f); }
-    HRESULT GetStreamSourceFreq(UINT i, UINT* f) override { EXIGE(i == 0); *f = ajuste.frequencia; return D3D_OK; }
+    HRESULT GetStreamSourceFreq(UINT i, UINT* f) override { if (i) return D3DERR_INVALIDCALL; *f = ajuste.frequencia; return D3D_OK; }
 
     // ---- o que o jogo chama e a camada não usa: só conta
     std::map<std::string, int> do_jogo;

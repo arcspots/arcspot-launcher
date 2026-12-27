@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ARCSPOT Launcher")]
-[assembly: AssemblyVersion("0.8.1.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
 
 namespace Arcspot
 {
@@ -27,8 +27,9 @@ namespace Arcspot
         readonly FlowLayoutPanel mods = new FlowLayoutPanel();
         readonly DataGridView tabela = new DataGridView();
         readonly Button jogar = new Button();
+        readonly Button repetir = new Button();
         Jogo jogo;
-        bool preenchendo;
+        bool preenchendo, repetindo;
 
         static string Versao
         {
@@ -96,7 +97,14 @@ namespace Arcspot
             PrepararTabela();
             var direita = new Panel { Dock = DockStyle.Fill, BackColor = Cartao, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
             direita.Controls.Add(tabela);
-            direita.Controls.Add(new Label { Text = "No jogo: F7 menu, F8 painel, F9 começa e termina a medição.", Dock = DockStyle.Bottom, Height = 26, ForeColor = Fraco, TextAlign = ContentAlignment.BottomLeft });
+            var rodape = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 8, 0, 0) };
+            rodape.Controls.Add(new Label { Text = "No jogo: F7 menu, F8 painel, F9 medição.", Dock = DockStyle.Fill, ForeColor = Fraco, TextAlign = ContentAlignment.MiddleLeft });
+            Pintar(repetir, "Repetir quadro", Color.FromArgb(48, 52, 62), Texto);
+            repetir.Dock = DockStyle.Right;
+            repetir.Width = 140;
+            repetir.Click += delegate { Repetir(); };
+            rodape.Controls.Add(repetir);
+            direita.Controls.Add(rodape);
             direita.Controls.Add(Titulo("Medições", DockStyle.Top));
             grade.Controls.Add(direita, 1, 1);
 
@@ -265,6 +273,7 @@ namespace Arcspot
                         m.Mods, m.Api, m.Fps.ToString("0.0"), m.UmPorcento.ToString("0.0"));
             }
             tabela.ClearSelection();
+            repetir.Enabled = !repetindo && jogo != null && File.Exists(jogo.QuadroGravado);
         }
 
         // Faz a ação só com o jogo fechado e mostra o erro em português se algo falhar.
@@ -340,6 +349,36 @@ namespace Arcspot
             {
                 Dizer("Não consegui abrir pela Steam: " + e.Message, true);
             }
+        }
+
+        // Redesenha fora do jogo o quadro gravado nele. Com o jogo fechado, para os dois não dividirem a placa.
+        void Repetir()
+        {
+            var programa = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Jogo.NomeDoRepetidor);
+            if (Jogo.Rodando()) { Dizer("O GTA IV está aberto. Feche o jogo e tente de novo.", true); return; }
+            if (!File.Exists(programa)) { Dizer("Falta o " + Jogo.NomeDoRepetidor + " ao lado do launcher. Rode o compilar.bat de novo.", true); return; }
+            var deste = jogo;
+            try
+            {
+                File.Delete(Path.Combine(deste.PastaArcspot, "quadro.txt"));  // para nunca mostrar o resultado de outra vez
+                var p = new Process { EnableRaisingEvents = true, SynchronizingObject = this };
+                p.StartInfo = new ProcessStartInfo(programa, "\"" + deste.QuadroGravado + "\"") { UseShellExecute = false, CreateNoWindow = true };
+                p.Exited += delegate
+                {
+                    repetindo = false;
+                    MostrarMedicoes();
+                    var resumo = deste.ResumoDoQuadro();
+                    Dizer(resumo ?? "O " + Jogo.NomeDoRepetidor + " parou antes de terminar.", resumo == null || !resumo.StartsWith("Imagem "));
+                    if (resumo != null && resumo.StartsWith("Imagem ")) Process.Start("explorer.exe", "\"" + deste.PastaArcspot + "\"");
+                    p.Dispose();
+                };
+                p.Start();
+                repetindo = true;
+                repetir.Enabled = false;
+                Dizer("Repetindo o quadro. Leva cerca de um minuto; evite usar o computador.", false);
+            }
+            catch (UnauthorizedAccessException) { Dizer("O Windows não deixou mexer na pasta do jogo. Abra o launcher como administrador.", true); }
+            catch (Exception e) { Dizer("Não deu certo: " + e.Message, true); }
         }
 
         // ------------------------------------------------------------ início

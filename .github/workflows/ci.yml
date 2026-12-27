@@ -23,6 +23,25 @@ jobs:
       - name: Run every test
         run: bash testes/testar.sh
 
+  replay:
+    name: Capture and replay (Wine, real Direct3D 9 calls)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Wine and the Windows compiler
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686 wine wine32:i386 libgl1:i386 libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386 libvulkan1:i386 xvfb xauth
+      - name: Get DXVK
+        run: |
+          curl -fsSL -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.5.3/dxvk-2.5.3.tar.gz
+          echo "d8e6ef7d1168095165e1f8a98c7d5a4485b080467bb573d2a9ef3e3d79ea1eb8  dxvk.tar.gz" | sha256sum -c
+          tar xzf dxvk.tar.gz
+      - name: Capture a frame, replay it and compare the image
+        run: bash testes/testar_real.sh dxvk-2.5.3/x32/d3d9.dll
+
   windows:
     name: Build (Windows, 32-bit)
     runs-on: windows-2022
@@ -38,4 +57,5 @@ jobs:
           path: |
             pronto/z_arcspot.asi
             pronto/ArcspotLauncher.exe
+            pronto/ArcspotRepetir.exe
           if-no-files-found: error

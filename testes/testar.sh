@@ -21,6 +21,12 @@ for f in "${camada[@]}"; do
 done
 echo "  sim"
 
+echo "O repetidor tambem"
+for f in ../repetidor/*.cpp; do
+    grep -q "repetidor\\\\$(basename "$f")" ../compilar.bat || { echo "  FALTA $(basename "$f") no compilar.bat"; exit 1; }
+done
+echo "  sim"
+
 echo "Os shaders compilam"
 # O fxc so existe no Windows; o glslang le o mesmo HLSL e pega erro de escrita antes do compilar.bat.
 if command -v glslangValidator >/dev/null; then
@@ -40,6 +46,11 @@ echo "  nenhum"
 echo "Logica"
 compilar -O2 -w teste_logica.cpp ../camada/diagnostico.cpp -o "$saida/logica"  # roda daqui, por causa de dados/
 "$saida/logica"
+
+echo "O quadro gravado, vigiando a memoria"
+compilar "${avisos[@]}" -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined teste_quadro.cpp \
+    ../repetidor/leitura.cpp ../repetidor/relatorio.cpp -o "$saida/quadro"
+ASAN_OPTIONS=detect_leaks=0 "$saida/quadro"
 
 echo "Camada inteira"
 compilar -O2 -w teste_camada.cpp "$saida"/*.o -o "$saida/camada"

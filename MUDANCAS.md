@@ -1,5 +1,13 @@
 # Mudanças
 
+## 1.0.0
+
+- Gravar quadro (última linha do menu): a camada guarda um quadro inteiro do jogo em `quadro.arcq`: cada pedido ao Direct3D, na ordem, com as texturas, os vértices, os shaders e o que já estava na placa. O jogo para por alguns segundos, só nesse quadro.
+- `ArcspotRepetir.exe`: um programa novo que redesenha esse quadro fora do jogo, compara a imagem ponto a ponto com a original e mede o processador e a placa, muitas vezes seguidas. O botão **Repetir quadro** do launcher abre ele.
+- O relatório conta os pedidos que não mudam nada e mede o quadro também sem eles.
+- Um teste novo roda a gravação e a repetição com um Direct3D 9 de verdade, no Wine e no DXVK.
+- O plano das próximas versões está em `docs/PLANO.md`.
+
 ## 0.8.1
 
 - O diagnóstico acerta quando a placa e o processador parecem cheios ao mesmo tempo. Antes ele escolhia a placa e ainda dizia que o processador tinha folga.
