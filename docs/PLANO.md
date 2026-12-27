@@ -55,7 +55,7 @@ O quadro é repetido muitas vezes, sem escrever nada em buffers no caminho: cada
 ### Limites conhecidos
 
 - Os tempos não viram FPS. Falta a lógica do jogo e o que ele gasta escrevendo nos buffers.
-- Texturas comprimidas que só existem na placa são gravadas sem compressão. A imagem é a mesma, mas elas ocupam mais memória e podem deixar a repetição mais lenta. O relatório avisa.
+- Se a placa não devolver os blocos das texturas comprimidas, elas são gravadas abertas, de 4 a 8 vezes maiores. No DXVK e no Wine ela devolve. O relatório avisa.
 - A profundidade que sobrou do quadro anterior não pode ser lida no Direct3D 9. Se o quadro depender dela, a imagem sai diferente. O relatório avisa.
 - O que não der para guardar aparece no relatório como aviso, e não some calado.
 

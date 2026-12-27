@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.0.2
+
+- O quadro gravado fica bem menor: as texturas comprimidas vão para o arquivo como estão na placa, e não mais abertas. Na rua, um quadro da 1.0.1 passava de 900 MB. Antes de confiar nesse caminho, a gravação prova ele com uma textura própria; se a placa não deixar, volta ao jeito antigo e avisa.
+
 ## 1.0.1
 
 - O quadro gravado leva também os ajustes que mudam por blocos de estado. No primeiro quadro gravado no GTA IV, o contador de FPS do FusionFix saía preto em vez de laranja.

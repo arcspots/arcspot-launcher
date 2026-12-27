@@ -76,14 +76,14 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.0.1**.
+Current version: **1.0.2**.
 
 | | |
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
-| Frame capture and replay | Captured in the game (532 draws) and replayed on a different GPU: outside the FusionFix FPS counter, 98.1% of pixels are within 2/255 and the PSNR is 50.5 dB. The counter had the wrong color; 1.0.1 fixes the cause, not yet confirmed in the game |
+| Frame capture and replay | Captured in the game (532 draws) and replayed on a different GPU: outside the FusionFix FPS counter, 98.1% of pixels are within 2/255 and the PSNR is 50.5 dB. The counter had the wrong color; 1.0.1 fixes the cause. Street frames with about 7,500 draws were captured but not replayed yet |
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
-| Corrected diagnosis (0.8.1) | Passes the automated tests; not yet confirmed in the game |
+| Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
 ## Build and run

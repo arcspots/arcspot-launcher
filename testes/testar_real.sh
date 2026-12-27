@@ -61,8 +61,7 @@ conferir() {  # nome, de onde vem a d3d9.dll (b: do Wine, n: ao lado do jogo)
     (cd "$pasta" && no_wine "$2" ArcspotRepetir.exe arcspot/quadro.arcq -vezes 5 >/dev/null) || falhou "a repeticao" "$pasta/arcspot/quadro.txt"
     [ "$(grep -c ' IDENTICA: ' "$pasta/arcspot/quadro.txt")" = 3 ] || falhou "a imagem nao e identica" "$pasta/arcspot/quadro.txt"
     ! grep -q "nao deu para repetir" "$pasta/arcspot/quadro.txt" || falhou "algo ficou de fora" "$pasta/arcspot/quadro.txt"
-    # Só o aviso que a cena provoca de propósito: a textura comprimida que mora na placa.
-    [ "$(tr -d '\r' <"$pasta/arcspot/quadro.txt" | sed -n '/nao conseguiu guardar/,$p' | sed 1d)" = "  texturas comprimidas gravadas sem compressao (1)" ] ||
+    [ "$(tr -d '\r' <"$pasta/arcspot/quadro.txt" | sed -n '/nao conseguiu guardar/,$p' | sed 1d)" = "" ] ||
         falhou "a gravacao avisou de algo novo" "$pasta/arcspot/quadro.txt"
     for f in quadro_jogo.png quadro_repetido.png quadro_diferenca.png; do
         [ "$(head -c 4 "$pasta/arcspot/$f" | tail -c 3)" = PNG ] || falhou "$f nao saiu" ""

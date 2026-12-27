@@ -35,6 +35,11 @@ constexpr const char* kNaoGravados[] = {
 
 DWORD lugar_da_textura(DWORD i) { return i < 16 ? i : kTexturaDeVertice + i - 16; }
 
+// Mora só na placa: não dá para abrir e ler, é preciso pedir uma cópia.
+bool so_na_placa(const D3DSURFACE_DESC& s) {
+    return s.Pool == D3DPOOL_DEFAULT && !(s.Usage & (kUsoAlvo | kUsoProfundidade | kUsoDinamico));
+}
+
 template <class T>
 void soltar_um(T*& p) {
     if (p) p->Release();
@@ -131,6 +136,7 @@ bool Captura::comecar(IDirect3DDevice9* d, IDirect3DSurface9* tela, const std::s
     estados_.clear();
     outras_ = 0;
     espelho_.clear();
+    le_comprimidas_ = -1;
     fvf_ = por_fora_ = 0;
     conferindo_ = false;
     for (auto& v : g_passaram_direto) v = 0;
@@ -184,6 +190,7 @@ void Captura::cancelar(const char* motivo) {
 void Captura::soltar() {
     gravando_.store(false, std::memory_order_release);
     soltar_um(folha_);
+    soltar_um(molde_);
     for (IUnknown* s : seguros_) s->Release();
     for (Registro& r : registros_) {
         if (r.objeto) r.objeto->Release();
@@ -306,6 +313,61 @@ Captura::Registro* Captura::novo(void* chave, IUnknown* objeto, Recurso r, const
     return &g;
 }
 
+// Uma textura na memória comum com as mesmas medidas, para receber os blocos comprimidos. Uma superfície
+// solta não serve: os níveis menores que um bloco não podem ser criados sozinhos.
+IDirect3DTexture9* Captura::molde(const Recurso& r) {
+    if (molde_ && molde_de_.largura == r.largura && molde_de_.altura == r.altura && molde_de_.niveis == r.niveis &&
+        molde_de_.formato == r.formato) {
+        return molde_;
+    }
+    soltar_um(molde_);
+    molde_de_ = r;
+    if (FAILED(d_->CreateTexture(r.largura, r.altura, r.niveis, 0, static_cast<D3DFORMAT>(r.formato), D3DPOOL_SYSTEMMEM, &molde_, nullptr))) {
+        molde_ = nullptr;
+    }
+    return molde_;
+}
+
+// O Direct3D só promete o GetRenderTargetData para alvos de desenho, mas o DXVK copia qualquer textura da
+// placa, byte por byte. Em vez de adivinhar, prova uma vez por gravação, com blocos que nós escrevemos.
+bool Captura::le_comprimidas() {
+    if (le_comprimidas_ >= 0) return le_comprimidas_ == 1;
+    le_comprimidas_ = 0;
+    constexpr UINT kLado = 8, kLinhas = 2, kPorLinha = 16;  // 2x2 blocos de DXT1
+    const auto criar = [&](D3DPOOL onde) {
+        IDirect3DTexture9* t = nullptr;
+        return SUCCEEDED(d_->CreateTexture(kLado, kLado, 1, 0, D3DFMT_DXT1, onde, &t, nullptr)) ? t : nullptr;
+    };
+    const auto valor = [](UINT x, UINT y) { return static_cast<uint8_t>(x * 37 + y * 91 + 13); };
+    IDirect3DTexture9 *ida = criar(D3DPOOL_SYSTEMMEM), *placa = criar(D3DPOOL_DEFAULT), *volta = criar(D3DPOOL_SYSTEMMEM);
+    IDirect3DSurface9 *de = nullptr, *para = nullptr;
+    D3DLOCKED_RECT t = {};
+    if (ida && placa && volta && SUCCEEDED(ida->LockRect(0, &t, nullptr, 0)) && t.pBits) {
+        for (UINT y = 0; y < kLinhas; ++y) {
+            for (UINT x = 0; x < kPorLinha; ++x) static_cast<uint8_t*>(t.pBits)[y * static_cast<size_t>(t.Pitch) + x] = valor(x, y);
+        }
+        ida->UnlockRect(0);
+        if (SUCCEEDED(d_->UpdateTexture(ida, placa)) && SUCCEEDED(placa->GetSurfaceLevel(0, &de)) &&
+            SUCCEEDED(volta->GetSurfaceLevel(0, &para)) && SUCCEEDED(d_->GetRenderTargetData(de, para)) &&
+            SUCCEEDED(volta->LockRect(0, &t, nullptr, D3DLOCK_READONLY)) && t.pBits) {
+            bool igual = true;
+            for (UINT y = 0; y < kLinhas; ++y) {
+                for (UINT x = 0; x < kPorLinha; ++x) {
+                    igual = igual && static_cast<const uint8_t*>(t.pBits)[y * static_cast<size_t>(t.Pitch) + x] == valor(x, y);
+                }
+            }
+            volta->UnlockRect(0);
+            le_comprimidas_ = igual ? 1 : 0;
+        }
+    }
+    soltar_um(de);
+    soltar_um(para);
+    soltar_um(ida);
+    soltar_um(placa);
+    soltar_um(volta);
+    return le_comprimidas_ == 1;
+}
+
 uint32_t Captura::id_de(IDirect3DBaseTexture9* t) {
     if (!t) return 0;
     const auto achado = ids_.find(t);
@@ -319,8 +381,8 @@ uint32_t Captura::id_de(IDirect3DBaseTexture9* t) {
         r.uso = s.Usage;
         r.formato = s.Format;
         r.lugar = s.Pool;
-        // A placa não deixa ler direto uma textura que mora só nela. Uma comprimida sai aberta.
-        if (s.Pool == D3DPOOL_DEFAULT && !(s.Usage & (kUsoAlvo | kUsoProfundidade | kUsoDinamico)) && comprimido(s.Format)) {
+        // Uma textura comprimida que mora só na placa: se ela não devolve os blocos, sai aberta.
+        if (so_na_placa(s) && comprimido(s.Format) && !le_comprimidas()) {
             r.formato = D3DFMT_A8R8G8B8;
             avisar("texturas comprimidas gravadas sem compressao");
         }
@@ -447,7 +509,14 @@ bool Captura::gravar_pontos(Registro& r, uint32_t face, uint32_t nivel, IDirect3
         return f && SUCCEEDED(d_->GetRenderTargetData(de, f)) && copiar(f);
     };
     if (desc.Usage & kUsoAlvo) return da_placa(s, desc.Format);
-    if (desc.Pool != D3DPOOL_DEFAULT || (desc.Usage & kUsoDinamico) || r.r.classe == kFolha) return copiar(s);
+    if (!so_na_placa(desc) || r.r.classe == kFolha) return copiar(s);
+    if (comprimido(r.r.formato)) {
+        IDirect3DSurface9* aqui = nullptr;
+        IDirect3DTexture9* m = molde(r.r);
+        const bool ok = m && SUCCEEDED(m->GetSurfaceLevel(nivel, &aqui)) && SUCCEEDED(d_->GetRenderTargetData(s, aqui)) && copiar(aqui);
+        soltar_um(aqui);
+        return ok;
+    }
     // Mora só na placa: ela mesma copia para um alvo nosso, que dá para ler.
     IDirect3DSurface9* alvo = nullptr;
     const auto formato = static_cast<D3DFORMAT>(r.r.formato);

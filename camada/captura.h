@@ -127,6 +127,8 @@ private:
     bool gravar_pontos(Registro& r, uint32_t face, uint32_t nivel, IDirect3DSurface9* s);
     IDirect3DSurface9* parte(Registro& r, uint32_t face, uint32_t nivel);
     IDirect3DSurface9* folha(UINT largura, UINT altura, D3DFORMAT formato);
+    IDirect3DTexture9* molde(const quadro_gravado::Recurso& r);
+    bool le_comprimidas();
     void conteudo(uint32_t id, uint32_t face, uint32_t nivel, uint32_t linhas, uint32_t por_linha, const void* p, size_t passo);
     template <class B>
     uint32_t buffer(B* b, quadro_gravado::Recurso r);
@@ -150,6 +152,9 @@ private:
     std::vector<IUnknown*> seguros_;              // superfícies seguras até o fim, para o endereço não ser reusado
     IDirect3DSurface9* folha_ = nullptr;
     D3DSURFACE_DESC folha_desc_ = {};
+    IDirect3DTexture9* molde_ = nullptr;
+    quadro_gravado::Recurso molde_de_ = {};
+    int le_comprimidas_ = -1;                     // -1 enquanto não provou
     uint32_t texturas_[20] = {};
     Alvo alvos_[4] = {}, profundidade_ = {};
     bool conferir_texturas_ = true, conferir_alvos_ = true;
