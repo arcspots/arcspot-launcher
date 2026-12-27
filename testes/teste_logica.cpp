@@ -166,7 +166,7 @@ TESTE("painel e menu: nenhum texto sai do fundo, nem com os maiores numeros") {
     a.brilho = -100;
     for (unsigned altura : {720u, 1080u, 2160u}) {
         EXIGE(dentro_do_fundo(montar_painel(p, std::vector<Quadro>(200, Quadro{999.f, 1.f}), altura)));
-        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "PROCURANDO", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
+        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "PULANDO 99999", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
     }
     p.resumo.dentro_ms = -1;
     EXIGE(dentro_do_fundo(montar_painel(p, {}, 1080)));

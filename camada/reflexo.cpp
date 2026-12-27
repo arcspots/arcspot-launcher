@@ -73,7 +73,7 @@ void Reflexo::soltar() {
         c = Consulta();
     }
     aberta_ = nullptr;
-    mapa_ = profundidade_ = etapa_ = nullptr;
+    mapa_ = profundidade_ = etapa_ = candidato_ = nullptr;
     lidos_.clear();
     shader_ = nullptr;
     lugares_ = outros_alvos_ = desenhos_da_etapa_ = pulados_ = pulados_antes_ = 0;
@@ -94,7 +94,7 @@ void Reflexo::alvo(DWORD i, IDirect3DSurface9* s) {
     fechar_etapa();
     D3DSURFACE_DESC desc = {};
     if (!s || FAILED(s->GetDesc(&desc)) || desc.Format != D3DFMT_A16B16G16R16F) return;
-    if (uint64_t{desc.Width} * desc.Height * 2 > area_) return;
+    if (desc.Width < kMenorLado || desc.Height < kMenorLado || uint64_t{desc.Width} * desc.Height * 2 > area_) return;
     etapa_ = textura_de(s);
     etapa_desc_ = desc;
     if (!etapa_ || etapa_ != mapa_) return;
@@ -103,9 +103,19 @@ void Reflexo::alvo(DWORD i, IDirect3DSurface9* s) {
     pular_ = podia_ && !(alternando_ && quadro_ / kQuadrosDoBloco % 2);
 }
 
+// O jogo desenha o mapa em todo quadro. Uma imagem feita uma vez e guardada nunca pode ser pulada.
+bool Reflexo::provado() {
+    if (etapa_ != candidato_ || quadro_ - candidato_em_ > 1) provas_ = 0;
+    if (!provas_ || candidato_em_ != quadro_) ++provas_;
+    candidato_ = etapa_;
+    candidato_em_ = quadro_;
+    return provas_ >= kQuadrosDeProva;
+}
+
 void Reflexo::fechar_etapa() {
     // Um mapa novo só toma o lugar de um que o jogo largou.
-    if (etapa_ && etapa_ != mapa_ && desenhos_da_etapa_ >= kDesenhosDoMapa && (!mapa_ || quadro_ - mapa_em_ > 2)) {
+    if (etapa_ && etapa_ != mapa_ && desenhos_da_etapa_ >= kDesenhosDoMapa && (!mapa_ || quadro_ - mapa_em_ > 2) &&
+        provado()) {
         mapa_ = etapa_;
         profundidade_ = nullptr;
         mapa_em_ = quadro_;

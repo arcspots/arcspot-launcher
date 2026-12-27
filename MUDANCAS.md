@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.2.3
+
+- Corrigido: no começo do jogo, o **PULAR REFLEXO** podia escolher uma imagem de 16x16 no lugar do mapa do reflexo, pular os desenhos dela e não procurar mais. Agora o mapa precisa ter pelo menos 128 pontos de lado e ser desenhado em 10 quadros seguidos.
+- O menu mostra quantos desenhos estão sendo pulados.
+
 ## 1.2.2
 
 - A comparação do reflexo com o F9 também desconta a espera no `Present`. Com o vsync segurando em 60 FPS, os dois jeitos dão o mesmo tempo de quadro, e a diferença só aparece aí.

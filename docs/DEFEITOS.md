@@ -63,3 +63,10 @@ Na 0.4.0, os efeitos passaram a desenhar na placa a cada quadro, guardando e dev
 **Causa:** o contador troca vários ajustes de uma vez com um bloco de estado. O `Apply` é chamado no bloco, e não no device, então não passava pela tabela da gravação.
 **Correção (1.0.1):** antes de cada desenho, a gravação lê todos os ajustes e compara com um espelho do que já anotou. O que mudou por fora entra no arquivo.
 **Lição:** vigiar as funções não basta quando existe outro caminho para o mesmo ajuste; é preciso conferir o resultado. O programa de teste agora usa blocos de estado, e falha com a camada antiga.
+
+## 8. A camada pulava os desenhos da imagem errada (1.2.0 a 1.2.2)
+
+**O que se via:** no começo do jogo, o log dizia "o mapa e o de 16x16, com 274 desenhos" e "pulando 125 desenhos por quadro". O mapa do reflexo tem 640x256.
+**Causa:** a camada aceitava como mapa a primeira imagem com o formato certo e 50 desenhos num quadro. Achada uma, não trocava enquanto o jogo a usasse.
+**Correção (1.2.3):** o mapa precisa ter pelo menos 128 pontos de lado e receber desenhos em 10 quadros seguidos.
+**Lição:** quando se reconhece algo pelo jeito, sem saber o nome, dizer no log o que foi escolhido. Foi essa linha que mostrou o erro.

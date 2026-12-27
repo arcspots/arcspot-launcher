@@ -27,6 +27,8 @@ public:
     enum class Estado { desligado, procurando, desenhando, pulando };
     static constexpr uint32_t kSemVer = 30;           // quadros sem nenhum ponto antes de pular
     static constexpr uint32_t kDesenhosDoMapa = 50;   // menos que isso num alvo é um efeito, não a cidade
+    static constexpr uint32_t kQuadrosDeProva = 10;   // seguidos desenhando nele, para não ser algo feito uma vez só
+    static constexpr UINT kMenorLado = 128;           // no GTA IV, um alvo de 16x16 também recebe centenas de desenhos
     static constexpr size_t kConsultas = 16;          // perguntas sem resposta ao mesmo tempo
 
     void ligar(bool ligado);
@@ -59,6 +61,7 @@ private:
     };
     bool e_do_mapa(const void* t) const { return t && (t == mapa_ || t == profundidade_); }
     void fechar_etapa();
+    bool provado();
     void apareceu() { visto_em_ = quadro_; }
     void abrir_consulta(IDirect3DDevice9* d);
     void fechar_consulta();
@@ -69,6 +72,8 @@ private:
     uint32_t quadro_ = 0;
     uint32_t visto_em_ = 0;        // último quadro em que o mapa apareceu, ou pode ter aparecido
     uint32_t mapa_em_ = 0;         // último quadro em que o jogo usou o mapa como alvo
+    const void* candidato_ = nullptr;  // com cara de mapa, mas ainda em prova
+    uint32_t candidato_em_ = 0, provas_ = 0;
     uint64_t area_ = 0;            // da tela, em pontos
     // Só para comparar endereços: nada disso é nosso, e pode já não existir.
     const void* mapa_ = nullptr;

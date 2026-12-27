@@ -146,7 +146,7 @@ Para ligar: F7, F6 até **PULAR REFLEXO** e F5. A escolha fica guardada. O menu 
 | DESLIGADO | O jogo desenha tudo, como sempre |
 | PROCURANDO | A camada ainda não achou o mapa do reflexo |
 | DESENHANDO | Há água na tela, ou houve há menos de meio segundo |
-| PULANDO | Nenhuma água na tela, e o reflexo não está sendo desenhado |
+| PULANDO 980 | Nenhuma água na tela, e o reflexo não está sendo desenhado. O número é de desenhos pulados por quadro |
 
 Quando a água volta a aparecer, o reflexo dela volta alguns quadros depois, que é o tempo de a placa responder.
 

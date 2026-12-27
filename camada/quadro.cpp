@@ -51,7 +51,7 @@ std::string estado_do_reflexo() {
     switch (reflexo().estado()) {
         case Reflexo::Estado::procurando: return "PROCURANDO";
         case Reflexo::Estado::desenhando: return "DESENHANDO";
-        case Reflexo::Estado::pulando: return "PULANDO";
+        case Reflexo::Estado::pulando: return formatar("PULANDO %u", reflexo().pulados());
         default: return "DESLIGADO";
     }
 }

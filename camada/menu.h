@@ -64,7 +64,7 @@ inline std::vector<Retangulo> montar_menu(const Menu& m, const Ajustes& a, bool 
         if (i >= Menu::kLinhaDoTempo) {
             const std::string& estado = i == Menu::kLinhaDoTempo ? linha_do_tempo : i == Menu::kLinhaQuadro ? quadro : reflexo;
             escrever(r, x, y, z, tinta, i == Menu::kLinhaDoTempo ? "LINHA DO TEMPO" : i == Menu::kLinhaQuadro ? "GRAVAR QUADRO" : "PULAR REFLEXO");
-            const uint32_t cor = estado == "PULANDO" ? paleta::kVerde : estado == "F5 GRAVA" || estado == "DESLIGADO" ? paleta::kFraco : paleta::kAmarelo;
+            const uint32_t cor = estado.compare(0, 7, "PULANDO") == 0 ? paleta::kVerde : estado == "F5 GRAVA" || estado == "DESLIGADO" ? paleta::kFraco : paleta::kAmarelo;
             escrever(r, x + 96 * z, y, z, cor, estado);
             continue;
         }

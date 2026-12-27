@@ -902,13 +902,32 @@ TESTE("reflexo: sem agua na tela, os desenhos do mapa deixam de ir para a placa"
     EXIGE(chegaram(j, 40) == 67);  // de fabrica, desligado
     escolher_reflexo(j);
     EXIGE(g_falso.ini[L"reflexo/pular"] == L"1" && arc::reflexo().estado() != arc::Reflexo::Estado::desligado);
-    j.quadros(3);
+    EXIGE(!contem(registro(), "reflexo: o mapa e o de"));  // ainda em prova
+    j.quadros(12);
     EXIGE(contem(registro(), "reflexo: o mapa e o de 640x256, com 60 desenhos"));
     j.placa->vistos = 0;
     EXIGE(chegaram(j, 5) == 67 && j.placa->vistos == 25);  // so os que leem o mapa entram na pergunta
     j.quadros(35);
     EXIGE(arc::reflexo().estado() == arc::Reflexo::Estado::pulando && chegaram(j, 20) == 7);
     EXIGE(contem(registro(), "sem agua na tela, pulando 60 desenhos por quadro"));
+}
+
+TESTE("reflexo: uma imagem pequena demais, ou desenhada so de vez em quando, nao e o mapa") {
+    Jogo& j = jogo();
+    escolher_reflexo(j);  // desliga e liga de novo, para procurar do zero
+    j.placa->mapa.face.ajustar(16, 16);
+    escolher_reflexo(j);
+    EXIGE(chegaram(j, 60) == 67 && arc::reflexo().estado() == arc::Reflexo::Estado::procurando);
+    j.placa->mapa.face.ajustar(640, 256);
+    for (int i = 0; i < 20; ++i) {
+        j.no_mapa = 0;
+        j.quadros(5);
+        j.no_mapa = 60;
+        EXIGE(chegaram(j, 5) == 67);
+    }
+    EXIGE(arc::reflexo().estado() == arc::Reflexo::Estado::procurando);
+    j.quadros(50);
+    EXIGE(chegaram(j, 10) == 7);
 }
 
 TESTE("reflexo: a agua aparece, e o mapa volta quando a placa responde") {

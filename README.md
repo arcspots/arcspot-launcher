@@ -87,7 +87,7 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.2.2**.
+Current version: **1.2.3**.
 
 | | |
 |---|---|
