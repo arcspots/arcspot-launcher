@@ -30,7 +30,7 @@ constexpr DWORD kZ = 7, kStencil = 52, kRecorte = 174;
 
 // Pedidos que mudariam a imagem e que não gravamos. Se aparecer um, o relatório diz.
 constexpr const char* kNaoGravados[] = {
-    "MultiplyTransform", "SetLight", "LightEnable", "BeginStateBlock", "SetPaletteEntries", "SetCurrentTexturePalette",
+    "SetLight", "LightEnable", "SetPaletteEntries", "SetCurrentTexturePalette",
     "SetSoftwareVertexProcessing", "SetNPatchMode", "ProcessVertices", "DrawRectPatch", "DrawTriPatch", "ComposeRects"};
 
 DWORD lugar_da_textura(DWORD i) { return i < 16 ? i : kTexturaDeVertice + i - 16; }
@@ -130,6 +130,9 @@ bool Captura::comecar(IDirect3DDevice9* d, IDirect3DSurface9* tela, const std::s
     avisos_.clear();
     estados_.clear();
     outras_ = 0;
+    espelho_.clear();
+    fvf_ = por_fora_ = 0;
+    conferindo_ = false;
     for (auto& v : g_passaram_direto) v = 0;
     std::fill(std::begin(texturas_), std::end(texturas_), 0u);
     std::fill(std::begin(alvos_), std::end(alvos_), Alvo{});
@@ -138,6 +141,7 @@ bool Captura::comecar(IDirect3DDevice9* d, IDirect3DSurface9* tela, const std::s
     thread_ = GetCurrentThreadId();
     gravando_.store(true, std::memory_order_release);
     tentar([&] {
+        gravar_alvos();
         gravar_ajustes();
         escritor_.bloco(kComeco, 0);
     });
@@ -147,14 +151,13 @@ bool Captura::comecar(IDirect3DDevice9* d, IDirect3DSurface9* tela, const std::s
 bool Captura::terminar() {
     bool ok = false;
     tentar([&] {
-        conferir_ajustes();
         gravar_imagem();
         for (const char* nome : kNaoGravados) {
             const uint32_t n = g_passaram_direto[posicao_de(nome)];
             if (n) avisos_[std::string("pedido que nao e gravado: ") + nome] += n;
         }
         if (outras_) avisos_["pedidos de outras threads, que ficaram de fora"] += outras_;
-        std::string t = textos_ + formatar("desenhos=%u\n", desenhos_);
+        std::string t = textos_ + formatar("desenhos=%u\najustes_por_fora=%u\n", desenhos_, por_fora_);
         for (const auto& a : avisos_) t += "aviso=" + a.first + formatar(" (%u)\n", a.second);
         escritor_.bloco(kTexto, t.size());
         escritor_.bytes(t.data(), t.size());
@@ -166,6 +169,7 @@ bool Captura::terminar() {
     ok = escritor_.terminar();
     soltar();
     if (!ok) registrar("quadro: ERRO ao gravar o arquivo (disco cheio?)");
+    if (ok && por_fora_) registrar(formatar("quadro: %u ajustes mudados por blocos de estado, gravados tambem", por_fora_));
     for (const auto& a : avisos_) registrar("quadro: " + a.first + formatar(" (%u)", a.second));
     return ok;
 }
@@ -200,8 +204,82 @@ bool Captura::minha() {
 }
 
 void Captura::soltar_pacote(uint32_t tipo) {
+    const bool novidade = lembrar(tipo);
+    if (conferindo_) {
+        if (!novidade) return;
+        ++por_fora_;
+    }
     escritor_.bloco(tipo, pacote_.tamanho());
     escritor_.bytes(pacote_.dados(), pacote_.tamanho());
+}
+
+// Guarda no espelho o ajuste que está no pacote. Falso se ele já era esse.
+bool Captura::lembrar(uint32_t tipo) {
+    const auto u = [&](size_t i) { return ler_em<uint32_t>(pacote_.dados(), i * 4); };
+    uint64_t chave = static_cast<uint64_t>(tipo) << 32;
+    std::vector<uint8_t> agora(pacote_.dados(), pacote_.dados() + pacote_.tamanho());
+    switch (tipo) {
+        case POSICAO(SetVertexShaderConstantF): case POSICAO(SetVertexShaderConstantI): case POSICAO(SetVertexShaderConstantB):
+        case POSICAO(SetPixelShaderConstantF): case POSICAO(SetPixelShaderConstantI): case POSICAO(SetPixelShaderConstantB): {
+            const bool logica = tipo == POSICAO(SetVertexShaderConstantB) || tipo == POSICAO(SetPixelShaderConstantB);
+            const size_t cada = logica ? 4 : 16, de = u(0) * cada, n = u(1) * cada;
+            if (logica) {  // a placa devolve só 0 ou 1
+                for (size_t i = 0; i < u(1); ++i) {
+                    const uint32_t v = u(2 + i) != 0;
+                    std::memcpy(&agora[8 + i * 4], &v, 4);
+                }
+            }
+            std::vector<uint8_t>& tem = espelho_[chave];
+            const bool cabia = tem.size() >= de + n;
+            if (!cabia) tem.resize(de + n);
+            if (cabia && std::memcmp(tem.data() + de, agora.data() + 8, n) == 0) return false;
+            std::memcpy(tem.data() + de, agora.data() + 8, n);
+            return true;
+        }
+        case POSICAO(SetStreamSource):
+            if (u(1) == 0) std::fill(agora.begin() + 4, agora.end(), static_cast<uint8_t>(0));  // sem buffer, o resto não importa
+            [[fallthrough]];
+        case POSICAO(SetClipPlane): case POSICAO(SetRenderState): case POSICAO(SetTexture): case POSICAO(SetStreamSourceFreq):
+        case POSICAO(SetTransform): chave |= u(0); break;
+        case POSICAO(SetSamplerState): case POSICAO(SetTextureStageState): chave |= u(0) << 8 | u(1); break;
+        case POSICAO(SetVertexDeclaration): fvf_ = 0; break;
+        case POSICAO(SetFVF):
+            fvf_ = u(0);
+            espelho_.erase(static_cast<uint64_t>(POSICAO(SetVertexDeclaration)) << 32);
+            return true;
+        case POSICAO(SetViewport): case POSICAO(SetScissorRect): case POSICAO(SetMaterial): case POSICAO(SetVertexShader):
+        case POSICAO(SetPixelShader): case POSICAO(SetIndices): break;
+        default: return true;
+    }
+    std::vector<uint8_t>& tem = espelho_[chave];
+    if (tem == agora) return false;
+    tem = std::move(agora);
+    return true;
+}
+
+// Trocar o alvo principal volta a área de desenho e o recorte para o tamanho dele, sem outro pedido.
+void Captura::vista_trocada() {
+    D3DVIEWPORT9 vista = {};
+    RECT recorte = {};
+    if (SUCCEEDED(d_->GetViewport(&vista))) {
+        novo_pacote().bytes(&vista, sizeof vista);
+        lembrar(POSICAO(SetViewport));
+    }
+    if (SUCCEEDED(d_->GetScissorRect(&recorte))) {
+        novo_pacote().bytes(&recorte, sizeof recorte);
+        lembrar(POSICAO(SetScissorRect));
+    }
+}
+
+// Um desenho com os vértices no próprio pedido solta os buffers que estavam ligados.
+void Captura::buffers_soltos(bool indices_tambem) {
+    ligacoes.fluxos[0].id = 0;
+    novo_pacote().por(0u, 0u, 0u, 0u);
+    lembrar(POSICAO(SetStreamSource));
+    if (!indices_tambem) return;
+    ligacoes.indices = 0;
+    novo_pacote().por(0u);
+    lembrar(POSICAO(SetIndices));
 }
 
 void Captura::anotar_alvo(DWORD i, const Superficie& s) {
@@ -517,7 +595,7 @@ uint32_t Captura::id_de(IDirect3DPixelShader9* s) {
 
 void Captura::textura_trocada(DWORD lugar, uint32_t id) {
     if (lugar >= kTexturaDeVertice && lugar < kTexturaDeVertice + 4) lugar = lugar - kTexturaDeVertice + 16;
-    if (lugar >= 20) return;
+    if (lugar >= 20 || texturas_[lugar] == id) return;
     texturas_[lugar] = id;
     conferir_texturas_ = true;
 }
@@ -533,8 +611,9 @@ void Captura::profundidade_trocada(const Superficie& s) {
 }
 
 void Captura::estado(uint32_t qual, DWORD valor) {
-    estados_[qual] = valor;
-    if (qual == kZ || qual == kStencil) conferir_alvos_ = true;
+    DWORD& tem = estados_[qual];
+    if ((qual == kZ || qual == kStencil) && tem != valor) conferir_alvos_ = true;
+    tem = valor;
 }
 
 void Captura::vai_usar(const Superficie& s, bool apaga_tudo) {
@@ -546,6 +625,7 @@ void Captura::vai_usar(const Superficie& s, bool apaga_tudo) {
 }
 
 void Captura::antes_de_desenhar() {
+    conferir_ajustes();
     if (conferir_alvos_) {
         conferir_alvos_ = false;
         for (const Alvo& a : alvos_) vai_usar(a, false);
@@ -600,6 +680,7 @@ void Captura::ler_indices(uint32_t primeiro, uint32_t quantos) {
 // O Clear costuma ser a primeira coisa num alvo. Se ele cobre tudo, o que havia antes não importa, e
 // deixar de gravar isso poupa dezenas de megabytes.
 void Captura::antes_de_limpar(DWORD quantos, DWORD o_que) {
+    conferir_ajustes();
     D3DVIEWPORT9 v = {};
     d_->GetViewport(&v);
     const bool livre = quantos == 0 && !estados_[kRecorte] && v.X == 0 && v.Y == 0;
@@ -622,10 +703,7 @@ void Captura::conteudo_trocado(void* recurso) {
 
 // ---------------------------------------------------------------- o começo e o fim do quadro
 
-void Captura::gravar_ajustes() {
-    D3DVIEWPORT9 vista = {};
-    RECT recorte = {};
-    const bool tem_vista = SUCCEEDED(d_->GetViewport(&vista)), tem_recorte = SUCCEEDED(d_->GetScissorRect(&recorte));
+void Captura::gravar_alvos() {
     superficie(tela_);  // sempre a primeira
     for (DWORD i = 0; i < 4; ++i) {
         IDirect3DSurface9* s = nullptr;
@@ -641,11 +719,16 @@ void Captura::gravar_ajustes() {
     novo_pacote().por(profundidade_);
     soltar_pacote(POSICAO(SetDepthStencilSurface));
     soltar_um(z);
-    if (tem_vista) {
+}
+
+void Captura::gravar_ajustes() {
+    D3DVIEWPORT9 vista = {};
+    RECT recorte = {};
+    if (SUCCEEDED(d_->GetViewport(&vista))) {
         novo_pacote().bytes(&vista, sizeof vista);
         soltar_pacote(POSICAO(SetViewport));
     }
-    if (tem_recorte) {
+    if (SUCCEEDED(d_->GetScissorRect(&recorte))) {
         novo_pacote().bytes(&recorte, sizeof recorte);
         soltar_pacote(POSICAO(SetScissorRect));
     }
@@ -720,8 +803,14 @@ void Captura::gravar_ajustes() {
     IDirect3DVertexDeclaration9* formato = nullptr;
     if (FAILED(d_->GetVertexDeclaration(&formato))) formato = nullptr;
     DWORD fvf = 0;
-    if (formato) anotar(POSICAO(SetVertexDeclaration), id_de(formato));
-    else if (SUCCEEDED(d_->GetFVF(&fvf)) && fvf) anotar(POSICAO(SetFVF), fvf);
+    if (FAILED(d_->GetFVF(&fvf))) fvf = 0;
+    if (fvf_ && fvf == fvf_) {
+        // Continua o do SetFVF. O Direct3D também mostra ele como um formato, mas trocar um pelo outro é à toa.
+    } else if (formato) {
+        anotar(POSICAO(SetVertexDeclaration), id_de(formato));
+    } else if (fvf) {
+        anotar(POSICAO(SetFVF), fvf);
+    }
     soltar_um(formato);
     for (UINT i = 0; i < Ligacoes::kFluxos; ++i) {
         IDirect3DVertexBuffer9* b = nullptr;
@@ -740,14 +829,13 @@ void Captura::gravar_ajustes() {
     soltar_um(indices);
 }
 
-// Um bloco de estado muda os ajustes sem passar pelo device. Aqui dá para saber se houve algum.
+// Um bloco de estado (IDirect3DStateBlock9) muda os ajustes sem passar pelo device: é assim que o texto do
+// FusionFix se desenha. Então, antes de cada desenho, tudo é lido de novo, e o que não bate com o espelho
+// entra na gravação como se o jogo tivesse pedido. São centenas de leituras por desenho, mas só neste quadro.
 void Captura::conferir_ajustes() {
-    for (const auto& e : estados_) {
-        DWORD v = 0;
-        if (SUCCEEDED(d_->GetRenderState(static_cast<D3DRENDERSTATETYPE>(e.first), &v)) && v != e.second) {
-            avisar("ajuste mudado por fora do device (bloco de estado)");
-        }
-    }
+    conferindo_ = true;
+    gravar_ajustes();
+    conferindo_ = false;
 }
 
 void Captura::gravar_imagem() {
@@ -794,6 +882,7 @@ FUNCAO(SetRenderTarget, DWORD i, IDirect3DSurface9* s) {
         const Superficie a = c.superficie(s);
         c.alvo_trocado(i, a);
         c.anotar_alvo(i, a);
+        if (i == 0) c.vista_trocada();
     });
 }
 FUNCAO(SetDepthStencilSurface, IDirect3DSurface9* s) {
@@ -934,7 +1023,7 @@ FUNCAO(DrawIndexedPrimitive, D3DPRIMITIVETYPE f, INT base, UINT menor, UINT vert
 FUNCAO(DrawPrimitiveUP, D3DPRIMITIVETYPE f, UINT n, const void* p, UINT passo) {
     return passar([&](Captura& c) { c.antes_de_desenhar(); }, [&] { return dev(eu)->DrawPrimitiveUP(f, n, p, passo); }, [&](Captura& c) {
         c.contar_desenho();
-        c.ligacoes.fluxos[0].id = 0;  // o Direct3D solta o buffer que estava ligado
+        c.buffers_soltos(false);
         c.novo_pacote().por(f, n, passo).bytes(p, static_cast<size_t>(quantos_indices(f, n)) * passo);
         c.soltar_pacote(POSICAO(DrawPrimitiveUP));
     });
@@ -944,7 +1033,7 @@ FUNCAO(DrawIndexedPrimitiveUP, D3DPRIMITIVETYPE f, UINT menor, UINT vertices, UI
     return passar([&](Captura& c) { c.antes_de_desenhar(); },
                   [&] { return dev(eu)->DrawIndexedPrimitiveUP(f, menor, vertices, n, indices, formato, p, passo); }, [&](Captura& c) {
                       c.contar_desenho();
-                      c.ligacoes.fluxos[0].id = c.ligacoes.indices = 0;
+                      c.buffers_soltos(true);
                       const uint32_t de_indices = quantos_indices(f, n) * (formato == D3DFMT_INDEX32 ? 4u : 2u);
                       const std::vector<uint8_t> cheios((de_indices + 3) & ~3u);  // os vértices começam alinhados
                       c.novo_pacote().por(f, menor, vertices, n, formato, passo, de_indices).bytes(indices, de_indices)

@@ -4,7 +4,7 @@ O objetivo final é um motor gráfico próprio para o GTA IV. Mexer nele direto 
 
 | Versão | O que entra | Situação |
 |---|---|---|
-| **1.0** | Gravar um quadro e repetir fora do jogo | Pronta nos testes; falta provar com um quadro do GTA IV |
+| **1.0** | Gravar um quadro e repetir fora do jogo | Um quadro leve do GTA IV (532 desenhos) já se repete em outra placa. Falta um pesado, no mesmo PC do jogo |
 | **2.0** | Desenhar o mesmo quadro com menos trabalho | Plano |
 | **3.0** | Motor próprio, de Direct3D 9 para Vulkan | Plano |
 | **4.0** | Gráficos novos | Plano |
@@ -19,8 +19,9 @@ Um quadro só pode ser redesenhado com tudo que ele usa:
 2. **Os pedidos do jogo**, na ordem em que foram feitos.
 3. **Os recursos usados.** Cada um é lido na primeira vez que o quadro usa ele. O que o quadro não usa não entra.
 4. **O que sobrou do quadro anterior** nos alvos de desenho. Se o jogo limpa o alvo inteiro antes de usar, ele não é guardado.
-5. **O que o jogo reescreve no meio do quadro.** Buffers dinâmicos são comparados com uma cópia antes de cada desenho, e só os bytes que mudaram vão para o arquivo.
-6. **A imagem pronta**, para conferir depois.
+5. **O que muda sem passar pelo device.** Um bloco de estado troca vários ajustes de uma vez, por outro objeto. Antes de cada desenho, tudo é lido de novo e comparado com um espelho.
+6. **O que o jogo reescreve no meio do quadro.** Buffers dinâmicos são comparados com uma cópia antes de cada desenho, e só os bytes que mudaram vão para o arquivo.
+7. **A imagem pronta**, para conferir depois.
 
 ### O arquivo
 
@@ -55,6 +56,7 @@ O quadro é repetido muitas vezes, sem escrever nada em buffers no caminho: cada
 
 - Os tempos não viram FPS. Falta a lógica do jogo e o que ele gasta escrevendo nos buffers.
 - Texturas comprimidas que só existem na placa são gravadas sem compressão. A imagem é a mesma, mas elas ocupam mais memória e podem deixar a repetição mais lenta. O relatório avisa.
+- A profundidade que sobrou do quadro anterior não pode ser lida no Direct3D 9. Se o quadro depender dela, a imagem sai diferente. O relatório avisa.
 - O que não der para guardar aparece no relatório como aviso, e não some calado.
 
 ## 2.0: menos trabalho para o mesmo quadro

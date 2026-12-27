@@ -200,6 +200,22 @@ int main(int n_args, char**) {
     };
     const V cheia[4] = {{-1, 1, 0.5f, 0, 0, ~0u}, {1, 1, 0.5f, 1, 0, ~0u}, {-1, -1, 0.5f, 0, 1, ~0u}, {1, -1, 0.5f, 1, 1, ~0u}};
 
+    // Como o texto do FusionFix: um bloco de estado muda os ajustes sem passar pelo device, e outro devolve.
+    IDirect3DStateBlock9 *do_texto, *de_antes;
+    OK(d->BeginStateBlock());
+    d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    d->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    d->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    d->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE2X);
+    d->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    d->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    d->SetTexture(0, cinza);
+    d->SetFVF(kFvf);
+    const D3DVIEWPORT9 canto_do_texto = {40, 40, 200, 100, 0, 1};
+    d->SetViewport(&canto_do_texto);
+    OK(d->EndStateBlock(&do_texto));
+    OK(d->CreateStateBlock(D3DSBT_ALL, &de_antes));
+
     // F7 abre o menu, F6 sete vezes desce até GRAVAR QUADRO, F5 grava.
     std::vector<BYTE> roteiro = {VK_F7, VK_F6, VK_F6, VK_F6, VK_F6, VK_F6, VK_F6, VK_F6, VK_F5};
     if (sem_gravar) roteiro.clear();
@@ -337,6 +353,15 @@ int main(int n_args, char**) {
             DWORD cor;
             float u, v;
         } antigo[3] = {{0, 0, 0.5f, 0xFFFF8000, 0, 0}, {0.1f, 0, 0.5f, 0xFF00FF80, 0, 0}, {0, 0.1f, 0.5f, 0xFF8000FF, 0, 0}};
+        OK(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, antigo, sizeof antigo[0]));
+        OK(de_antes->Capture());
+        OK(do_texto->Apply());
+        d->SetTransform(D3DTS_WORLD, &id);
+        antigo[1].x = antigo[2].y = 1.5f;
+        antigo[1].u = antigo[2].v = 1;
+        OK(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, antigo, sizeof antigo[0]));
+        OK(de_antes->Apply());
+        for (auto& p : antigo) p.x -= 0.4f;
         OK(d->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, antigo, sizeof antigo[0]));
         OK(d->EndScene());
         const RECT de = {0, 0, 200, 200}, para = {20, 360, 120, 460};

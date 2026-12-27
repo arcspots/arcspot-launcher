@@ -56,3 +56,10 @@ Na 0.4.0, os efeitos passaram a desenhar na placa a cada quadro, guardando e dev
 **Causa:** duas. O programa testava a placa primeiro e escrevia "tem folga" sem conferir. E o tempo da placa vai da primeira marca à última, então inclui o que ela espera por pedidos: nessa gravação ela aparecia com 20,5 ms, mas a soma das etapas sem espera dava uns 17.
 **Correção (0.8.1):** com os dois lados cheios, a gravação inteira decide, pela espera no Present e pelo ritmo dos pedidos. Sem confirmação, o relatório diz que são os dois.
 **Lição:** tempo entre duas marcas na placa não é tempo trabalhando. E um relatório não pode afirmar uma folga que não mediu.
+
+## 7. O contador de FPS saía preto no quadro repetido (1.0.0)
+
+**O que se via:** no primeiro quadro gravado no GTA IV, a cena repetida batia com a do jogo, menos o contador de FPS do FusionFix: laranja no jogo, preto na repetição. O log dizia "ajuste mudado por fora do device (bloco de estado) (3)".
+**Causa:** o contador troca vários ajustes de uma vez com um bloco de estado. O `Apply` é chamado no bloco, e não no device, então não passava pela tabela da gravação.
+**Correção (1.0.1):** antes de cada desenho, a gravação lê todos os ajustes e compara com um espelho do que já anotou. O que mudou por fora entra no arquivo.
+**Lição:** vigiar as funções não basta quando existe outro caminho para o mesmo ajuste; é preciso conferir o resultado. O programa de teste agora usa blocos de estado, e falha com a camada antiga.

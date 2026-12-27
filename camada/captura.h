@@ -104,6 +104,8 @@ public:
     void profundidade_trocada(const quadro_gravado::Superficie& s);
     void conteudo_trocado(void* recurso);
     void estado(uint32_t qual, DWORD valor);
+    void vista_trocada();
+    void buffers_soltos(bool indices_tambem);
     quadro_gravado::Ligacoes ligacoes;
 
 private:
@@ -129,6 +131,8 @@ private:
     template <class B>
     uint32_t buffer(B* b, quadro_gravado::Recurso r);
     void comparar_faixa(uint32_t id, uint64_t de, uint64_t ate);
+    bool lembrar(uint32_t tipo);
+    void gravar_alvos();
     void gravar_ajustes();
     void conferir_ajustes();
     void gravar_imagem();
@@ -151,6 +155,10 @@ private:
     bool conferir_texturas_ = true, conferir_alvos_ = true;
     std::map<std::string, uint32_t> avisos_;
     std::map<uint32_t, DWORD> estados_;           // o que o jogo ajustou, para conferir no fim
+    std::unordered_map<uint64_t, std::vector<uint8_t>> espelho_;  // todos os ajustes, como a gravação os conhece
+    uint32_t fvf_ = 0;                            // o do último SetFVF, se nada o trocou
+    bool conferindo_ = false;                     // só o que não bate com o espelho vai para o arquivo
+    uint32_t por_fora_ = 0;                       // ajustes que mudaram sem o jogo pedir ao device
     std::string textos_;
     uint32_t desenhos_ = 0;
     uint64_t bytes_ = 0;

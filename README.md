@@ -36,7 +36,7 @@ The render thread had no headroom at all. The GPU looked full because the time b
 
 Version 0.8.1 estimates the GPU time without those waits. When both sides look full, it uses the whole recording to decide: how often the game waits in `Present`, and how closely the GPU time follows the pace of the commands. If that doesn't settle it, the report says both.
 
-The rule was tuned on only three recordings, so its threshold is a reasonable guess, not a proven constant. Excerpts of all three are in [`testes/dados`](testes/dados) and run as regression tests. The full story, with five other bugs, is in [DEFEITOS.md](docs/DEFEITOS.md) (Portuguese).
+The rule was tuned on only three recordings, so its threshold is a reasonable guess, not a proven constant. Excerpts of all three are in [`testes/dados`](testes/dados) and run as regression tests. The full story, with six other bugs, is in [DEFEITOS.md](docs/DEFEITOS.md) (Portuguese).
 
 ## How it works
 
@@ -76,12 +76,13 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.0.0**.
+Current version: **1.0.1**.
 
 | | |
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
-| Frame capture and replay (1.0.0) | Identical images with a test program on Wine and DXVK, up to 9,523 draws; not yet tried in the game |
+| Frame capture and replay | Captured in the game (532 draws) and replayed on a different GPU: outside the FusionFix FPS counter, 98.1% of pixels are within 2/255 and the PSNR is 50.5 dB. The counter had the wrong color; 1.0.1 fixes the cause, not yet confirmed in the game |
+| Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Passes the automated tests; not yet confirmed in the game |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 

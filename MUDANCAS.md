@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.0.1
+
+- O quadro gravado leva também os ajustes que mudam por blocos de estado. No primeiro quadro gravado no GTA IV, o contador de FPS do FusionFix saía preto em vez de laranja.
+
 ## 1.0.0
 
 - Gravar quadro (última linha do menu): a camada guarda um quadro inteiro do jogo em `quadro.arcq`: cada pedido ao Direct3D, na ordem, com as texturas, os vértices, os shaders e o que já estava na placa. O jogo para por alguns segundos, só nesse quadro.
