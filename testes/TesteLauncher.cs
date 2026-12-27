@@ -207,6 +207,13 @@ static class TesteLauncher
             File.Delete(g + "/arcspot/quadro.txt");
         });
 
+        Teste("diz por que a analise do quadro falhou, em uma linha", () =>
+        {
+            Exige(j.PaginaDaAnalise == Path.Combine(j.PastaArcspot, "quadro_analise.html"), "pagina");
+            Exige(Jogo.ErroDaAnalise("\r\nquadro.arcq: acabou no meio\r\n\r\nresto") == "Não deu para analisar: quadro.arcq: acabou no meio", "motivo");
+            Exige(Jogo.ErroDaAnalise("") == "Não deu para analisar." && Jogo.ErroDaAnalise(null) == "Não deu para analisar.", "sem motivo");
+        });
+
         Teste("le as medicoes que a camada gravou, e pula linha estragada", () =>
         {
             File.Copy(Path.Combine(Path.GetTempPath(), "arcspot_teste/arcspot/medicoes.csv"), g + "/arcspot/medicoes.csv", true);

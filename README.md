@@ -95,7 +95,7 @@ CI runs all of them, the first two on Linux, builds the 32-bit binaries on Windo
 
 ## Status
 
-Current version: **1.3.1**.
+Current version: **1.4.0**.
 
 | | |
 |---|---|

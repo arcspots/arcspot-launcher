@@ -51,6 +51,9 @@ jobs:
       - name: Build the layer and the launcher
         shell: cmd
         run: compilar.bat
+      - name: The analyzer was built too
+        shell: cmd
+        run: pronto\arcspot-analisar.exe --ajuda
       - uses: actions/upload-artifact@v4
         with:
           name: arcspot-launcher
@@ -58,6 +61,7 @@ jobs:
             pronto/z_arcspot.asi
             pronto/ArcspotLauncher.exe
             pronto/ArcspotRepetir.exe
+            pronto/arcspot-analisar.exe
           if-no-files-found: error
 
   analyzer:

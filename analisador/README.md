@@ -4,6 +4,8 @@ Lê um `quadro.arcq`, gravado no jogo pela camada, e mostra onde está o trabalh
 
 ## Usar
 
+O jeito mais fácil é o botão **Analisar quadro** do launcher. Também dá para usar sozinho.
+
 No Windows, arraste o `quadro.arcq` para cima do `arcspot-analisar.exe`. A página com o relatório abre sozinha. No terminal:
 
 ```

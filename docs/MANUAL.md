@@ -131,7 +131,15 @@ O resultado sai na pasta `arcspot`:
 
 A partir da 1.1.0, o `quadro.txt` traz a tabela **Quanto pesam as etapas em imagens pequenas**. Ela diz quanto tempo o quadro economiza sem os desenhos de cada mapa de sombra e do reflexo, e quantos pontos da imagem mudam. Número negativo é tempo ganho.
 
-Os tempos não viram FPS: falta neles a lógica do jogo e o tempo que ele gasta escrevendo nos buffers.
+### Ver o que há dentro do quadro
+
+Clique em **Analisar quadro**. Em poucos segundos abre uma página com os desenhos e triângulos de cada etapa, o que ela lê e quem usa o resultado. O jogo pode estar aberto. Se houver uma linha do tempo gravada na mesma pasta, a página mostra também os tempos dela, mas eles são de outro momento do jogo.
+
+A página fica em `quadro_analise.html`, na pasta `arcspot`.
+
+### Sobre os tempos
+
+Os tempos do `quadro.txt` não viram FPS: falta neles a lógica do jogo e o tempo que ele gasta escrevendo nos buffers.
 
 **Não publique o `quadro.arcq`.** Ele leva texturas e shaders do jogo dentro, e pode passar de 100 MB.
 
@@ -207,6 +215,7 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 | `linha_do_tempo.txt` | O diagnóstico dela: quem segura o quadro e onde vai o tempo |
 | `quadro.arcq` | O último quadro gravado. Tem conteúdo do jogo: não publique |
 | `quadro.txt`, `quadro_*.png` | O resultado de repetir esse quadro |
+| `quadro_analise.html` | O que o quadro tem dentro, pelo **Analisar quadro** |
 | `camada.log` | O que aconteceu na última vez que o jogo abriu |
 
 ## Se algo der errado

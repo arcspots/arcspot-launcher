@@ -5,10 +5,11 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ARCSPOT Launcher")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace Arcspot
 {
@@ -28,8 +29,9 @@ namespace Arcspot
         readonly DataGridView tabela = new DataGridView();
         readonly Button jogar = new Button();
         readonly Button repetir = new Button();
+        readonly Button analisar = new Button();
         Jogo jogo;
-        bool preenchendo, repetindo;
+        bool preenchendo, repetindo, analisando;
 
         static string Versao
         {
@@ -97,13 +99,20 @@ namespace Arcspot
             PrepararTabela();
             var direita = new Panel { Dock = DockStyle.Fill, BackColor = Cartao, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
             direita.Controls.Add(tabela);
-            var rodape = new Panel { Dock = DockStyle.Bottom, Height = 42, Padding = new Padding(0, 8, 0, 0) };
-            rodape.Controls.Add(new Label { Text = "No jogo: F7 menu, F8 painel, F9 medição.", Dock = DockStyle.Fill, ForeColor = Fraco, TextAlign = ContentAlignment.MiddleLeft });
+            var rodape = new Panel { Dock = DockStyle.Bottom, Height = 70, Padding = new Padding(0, 8, 0, 0) };
             Pintar(repetir, "Repetir quadro", Color.FromArgb(48, 52, 62), Texto);
             repetir.Dock = DockStyle.Right;
             repetir.Width = 140;
             repetir.Click += delegate { Repetir(); };
+            Pintar(analisar, "Analisar quadro", Color.FromArgb(48, 52, 62), Texto);
+            analisar.Dock = DockStyle.Right;
+            analisar.Width = 140;
+            analisar.Click += delegate { Analisar(); };
+            // O último a entrar fica mais perto da borda: a linha das teclas em cima, e embaixo os dois botões.
+            rodape.Controls.Add(analisar);
+            rodape.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 });
             rodape.Controls.Add(repetir);
+            rodape.Controls.Add(new Label { Text = "No jogo: F7 menu, F8 painel, F9 medição.", Dock = DockStyle.Top, Height = 28, ForeColor = Fraco });
             direita.Controls.Add(rodape);
             direita.Controls.Add(Titulo("Medições", DockStyle.Top));
             grade.Controls.Add(direita, 1, 1);
@@ -273,7 +282,9 @@ namespace Arcspot
                         m.Mods, m.Api, m.Fps.ToString("0.0"), m.UmPorcento.ToString("0.0"));
             }
             tabela.ClearSelection();
-            repetir.Enabled = !repetindo && jogo != null && File.Exists(jogo.QuadroGravado);
+            var temQuadro = jogo != null && File.Exists(jogo.QuadroGravado);
+            repetir.Enabled = temQuadro && !repetindo;
+            analisar.Enabled = temQuadro && !analisando;
         }
 
         // Faz a ação só com o jogo fechado e mostra o erro em português se algo falhar.
@@ -378,6 +389,35 @@ namespace Arcspot
                 Dizer("Repetindo o quadro. Leva cerca de um minuto; evite usar o computador.", false);
             }
             catch (UnauthorizedAccessException) { Dizer("O Windows não deixou mexer na pasta do jogo. Abra o launcher como administrador.", true); }
+            catch (Exception e) { Dizer("Não deu certo: " + e.Message, true); }
+        }
+
+        // Conta o que há dentro do quadro gravado, sem desenhar nada. Pode ser com o jogo aberto.
+        void Analisar()
+        {
+            var programa = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Jogo.NomeDoAnalisador);
+            if (!File.Exists(programa)) { Dizer("Falta o " + Jogo.NomeDoAnalisador + " ao lado do launcher. Rode o compilar.bat do zip da versão.", true); return; }
+            var deste = jogo;
+            try
+            {
+                var p = new Process { EnableRaisingEvents = true, SynchronizingObject = this };
+                // Com o --html ele não abre a página nem espera um Enter: quem faz isso é o launcher.
+                p.StartInfo = new ProcessStartInfo(programa, "\"" + deste.QuadroGravado + "\" --html \"" + deste.PaginaDaAnalise + "\"")
+                    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8 };
+                p.Exited += delegate
+                {
+                    analisando = false;
+                    MostrarMedicoes();
+                    var certo = p.ExitCode == 0;
+                    Dizer(certo ? "Análise pronta. Ela fica em quadro_analise.html, na pasta arcspot do jogo." : Jogo.ErroDaAnalise(p.StandardError.ReadToEnd()), !certo);
+                    p.Dispose();
+                    if (certo) Process.Start("explorer.exe", "\"" + deste.PaginaDaAnalise + "\"");
+                };
+                p.Start();
+                analisando = true;
+                analisar.Enabled = false;
+                Dizer("Analisando o quadro...", false);
+            }
             catch (Exception e) { Dizer("Não deu certo: " + e.Message, true); }
         }
 

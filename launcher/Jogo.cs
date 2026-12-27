@@ -351,6 +351,18 @@ namespace Arcspot
         /// <summary>O quadro que a camada gravou no jogo, para repetir fora dele.</summary>
         public string QuadroGravado { get { return Path.Combine(PastaArcspot, "quadro.arcq"); } }
 
+        public const string NomeDoAnalisador = "arcspot-analisar.exe";
+
+        /// <summary>A página que o analisador escreve sobre o quadro gravado.</summary>
+        public string PaginaDaAnalise { get { return Path.Combine(PastaArcspot, "quadro_analise.html"); } }
+
+        /// <summary>O que dizer se o analisador falhou, pelo que ele escreveu na saída de erros.</summary>
+        public static string ErroDaAnalise(string erros)
+        {
+            var linha = (erros ?? "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l != "");
+            return "Não deu para analisar" + (linha == null ? "." : ": " + linha);
+        }
+
         /// <summary>O que o ArcspotRepetir concluiu, em uma linha. As duas primeiras linhas do quadro.txt são para isto.</summary>
         public string ResumoDoQuadro()
         {

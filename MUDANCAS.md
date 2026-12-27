@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.4.0
+
+- Botão **Analisar quadro** no launcher. Ele abre uma página com o que o quadro gravado tem dentro: quantos desenhos e triângulos vão para cada imagem, o que cada etapa lê e quem usa o resultado dela. Quem faz a conta é o analisador em Rust, da pasta `analisador`, que agora vem pronto no zip.
+
 ## 1.3.1
 
 - **PULAR SOMBRAS** também pula os objetos que caem dentro do mapa mas são pequenos demais para pintar um ponto dele. A imagem continua a mesma.
