@@ -4,7 +4,7 @@ O objetivo final é um motor gráfico próprio para o GTA IV. Mexer nele direto 
 
 | Versão | O que entra | Situação |
 |---|---|---|
-| **1.0** | Gravar um quadro e repetir fora do jogo | Quadros do GTA IV com 532 e 6.706 desenhos se repetem em outra placa. Falta repetir no mesmo PC do jogo |
+| **1.0** | Gravar um quadro e repetir fora do jogo | **Pronta.** Um quadro da rua (6.706 desenhos) se repete no PC do jogo com 100% dos pontos idênticos |
 | **2.0** | Desenhar o mesmo quadro com menos trabalho | Plano |
 | **3.0** | Motor próprio, de Direct3D 9 para Vulkan | Plano |
 | **4.0** | Gráficos novos | Plano |
@@ -65,12 +65,14 @@ O processador segura o quadro, então o caminho é pedir menos. O primeiro quadr
 
 | Ideia | O que o quadro mostrou |
 |---|---|
-| Tirar pedidos que não mudam nada | Só 3,7% dos pedidos. Quase não ajuda |
+| Tirar pedidos que não mudam nada | Só 3,7% dos pedidos, e 0,08 ms de 2,54 ms no PC do jogo. Não ajuda |
 | Juntar desenhos iguais, um atrás do outro ou não | Só 150 de 6.207 desenhos indexados (2,4%) têm a mesma geometria, o mesmo material e os mesmos ajustes. Quase não ajuda |
 | Os quatro mapas de sombra, de 256x256 cada | 3.099 desenhos indexados, metade do quadro, para imagens bem pequenas |
 | O mapa de 640x256, que parece ser o reflexo | 1.156 desenhos indexados |
 
-Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms dos 17,0 ms do processador. A ordem de trabalho passa a ser:
+Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms dos 17,0 ms do processador. 
+
+Repetido no PC do jogo, sem a lógica dele, o quadro ainda ocupa a placa por 17,2 ms. Então os dois lados estão perto do limite, e o que só aliviar o processador não basta: cada passo precisa tirar trabalho dos dois. Pular desenhos faz isso. A ordem é:
 
 1. **Atualizar o reflexo em quadros alternados.** O alvo guarda a imagem de um quadro para o outro, então dá para pular os desenhos dele e continuar usando a anterior.
 2. **Cortar das sombras o que não chega a um ponto** no mapa de 256x256.
@@ -96,4 +98,4 @@ Só faz sentido com o motor próprio, que sabe o que cada etapa desenha: sombras
 
 ## O próximo passo
 
-Repetir o quadro da rua no mesmo PC em que ele foi gravado. Em outra placa sobraram duas manchas pequenas numa lanterna, que mudam conforme o modo de conta do DXVK. Na placa original elas não devem aparecer.
+Medir, no quadro da rua repetido no PC do jogo, quanto o processador e a placa economizam sem os desenhos do reflexo e sem os de cada mapa de sombra. Isso diz o máximo que a 2.0 pode ganhar, antes de mexer no jogo.

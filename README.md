@@ -22,6 +22,17 @@ Version 1.0.0 in the game, on Vulkan with a GTX 1050 at 1920x1080. Effects on: s
 - **Resolution scaling:** the game renders at a lower resolution and the layer upscales it with a Catmull-Rom filter.
 - **Launcher:** finds the game, turns mods on and off, and lists past measurements.
 
+## One frame, replayed
+
+A street frame captured in the game and redrawn 268 times without it, on the same GTX 1050 and the same DXVK build that the game uses:
+
+| Median | As captured | Without redundant calls |
+|---|---|---|
+| Submitting the calls (CPU, one thread) | 2.54 ms | 2.46 ms |
+| GPU, first to last timestamp | 17.23 ms | 17.20 ms |
+
+The replayed image is identical to the game's, pixel for pixel. Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
+
 ## When the profiler blamed the wrong processor
 
 Version 0.8.0 looked at a real recording (1920x1080, Vulkan, GTX 1050) and said: *GPU-bound, the CPU has headroom*. The data said otherwise.
@@ -81,7 +92,7 @@ Current version: **1.0.2**.
 | | |
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
-| Frame capture and replay | Two frames captured in the game (532 and 6,706 draws) replayed on a different, software GPU. In the larger one 97.9% of pixels are within 2/255; what stands out is two small blotches on a tail light that change with DXVK's float mode. Not yet replayed on the PC that captured them |
+| Frame capture and replay (1.0.2) | Confirmed in the game: a street frame (6,706 draws, 41,112 calls) replayed outside it on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
