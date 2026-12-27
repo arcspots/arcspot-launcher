@@ -75,7 +75,7 @@ Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms
 Repetido no PC do jogo, sem a lógica dele, o quadro ainda ocupa a placa por 17,2 ms. Então os dois lados estão perto do limite, e o que só aliviar o processador não basta: cada passo precisa tirar trabalho dos dois. Pular desenhos faz isso. A ordem é:
 
 1. **Não desenhar o reflexo quando nada o mostra.** Entrou na 1.2.0, desligado de fábrica; falta medir no jogo. O mapa de 640x256 é lido por um shader só, o da água. No quadro da rua, a água é desenhada 241 vezes e nenhum ponto dela aparece. Num quadro de frente para o mar, a placa conta 236 mil pontos. É essa conta que a camada usa: 30 quadros seguidos com zero, e os desenhos do mapa são pulados. Os dois quadros, repetidos com a camada no meio, deram a mesma imagem.
-2. **Cortar das sombras o que não chega a um ponto** no mapa de 256x256.
+2. **Cortar das sombras o que fica fora do mapa.** Nos dois quadros estudados, 64% (rua) e 50% (carro e mar) dos desenhos de sombra não pintam nenhum ponto, e sem eles a imagem só muda no arredondamento. Uma caixa em volta de cada malha, projetada com as matrizes do próprio desenho, reconhece antes de desenhar 1.158 dos 3.103 desenhos da rua e 257 dos 1.092 do outro quadro, sem errar nenhum. Cortar também o que é menor que um ponto acrescentaria só 70 e 36. A conta foi feita fora do jogo; falta pôr na camada e medir o ganho.
 3. **O mesmo para as sombras distantes:** atualizar em quadros alternados.
 
 Isso muda um pouco a imagem, então cada passo vira uma opção que se desliga, com a diferença medida ponto a ponto no quadro repetido.
