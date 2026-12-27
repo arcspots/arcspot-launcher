@@ -31,7 +31,7 @@ A street frame captured in the game and redrawn 268 times without it, on the sam
 | Submitting the calls (CPU, one thread) | 2.54 ms | 2.46 ms |
 | GPU, first to last timestamp | 17.23 ms | 17.20 ms |
 
-The replayed image is identical to the game's, pixel for pixel. The replayer can also leave out whole passes and measure what they cost: without the 1,161 draws of the small reflection map, not a single pixel of this frame changes by more than 1/255. Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
+The replayed image is identical to the game's, pixel for pixel. The replayer can also leave out whole passes and measure what they cost: without the 1,161 draws of the small water reflection map, not a single pixel of this frame changes by more than 1/255, and the frame takes 1.77 ms less (10%). Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
 
 ## When the profiler blamed the wrong processor
 
@@ -87,7 +87,7 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.1.0**.
+Current version: **1.2.0**.
 
 | | |
 |---|---|
@@ -95,6 +95,7 @@ Current version: **1.1.0**.
 | Frame capture and replay (1.0.2) | Confirmed in the game: a street frame (6,706 draws, 41,112 calls) replayed outside it on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
+| Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. Not yet measured in the game |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
 ## Build and run
@@ -109,11 +110,11 @@ Single-player only: the launcher refuses a folder that contains the `GTRFClient.
 
 ## Roadmap
 
-1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so the work starts there and in the reflection map.
+1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so shadows come next. The water reflection is already skipped when an occlusion query says no water is visible (off by default).
 2. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
 3. **New graphics:** better shadows and temporal upscaling.
 
-These are plans; none of them is built yet. The details are in the [technical plan](docs/PLANO.md) (Portuguese).
+Only the reflection step of the first item is built. The details are in the [technical plan](docs/PLANO.md) (Portuguese).
 
 ## Code map
 

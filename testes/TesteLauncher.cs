@@ -213,12 +213,13 @@ static class TesteLauncher
             var gravadas = j.Medicoes().Count;
             File.AppendAllText(g + "/arcspot/medicoes.csv", "linha quebrada;1\r\n2026-12-17 02:41;sem mods;Vulkan;1920x1080;60.2;3100;51.5;38.9;19.42;2.10\r\n");
             var m = j.Medicoes();
-            // as 7 da camada e a linha da versao antiga, que continua sendo lida
-            Exige(gravadas == 8 && m.Count == 9 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[7].UmPorcento == 40.0, "medicoes");
-            Exige(m[8].Fps == 35.1 && m[8].Data == "2026-12-17 13:37", "linha da versao antiga");
-            Exige(m[6].Mods == "Carros reais, teste + Efeitos" && m[5].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
-            Exige(m[4].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");
+            // as 8 da camada e a linha da versao antiga, que continua sendo lida
+            Exige(gravadas == 9 && m.Count == 10 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[8].UmPorcento == 40.0, "medicoes");
+            Exige(m[9].Fps == 35.1 && m[9].Data == "2026-12-17 13:37", "linha da versao antiga");
+            Exige(m[7].Mods == "Carros reais, teste + Efeitos" && m[6].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
+            Exige(m[5].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");
             Exige(m[1].Mods == "Carros reais, teste + Escala", "marca da escala");
+            Exige(m[2].Mods.EndsWith(" + Sem reflexo"), "marca do reflexo pulado");
         });
     }
 }

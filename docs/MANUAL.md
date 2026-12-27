@@ -20,7 +20,7 @@ Precisa do FusionFix instalado no jogo.
 
 | No jogo | |
 |---|---|
-| **F7** | Abre e fecha o menu (efeitos, raio-x, linha do tempo e gravar quadro) |
+| **F7** | Abre e fecha o menu (efeitos, raio-x, linha do tempo, gravar quadro e pular reflexo) |
 | **F6** | No menu: desce uma linha |
 | **F4** e **F5** | No menu: menos e mais. Segurar vai mais rápido |
 | **F8** | Mostra e esconde o painel |
@@ -134,6 +134,23 @@ A partir da 1.1.0, o `quadro.txt` traz a tabela **Quanto pesam as etapas em imag
 Os tempos não viram FPS: falta neles a lógica do jogo e o tempo que ele gasta escrevendo nos buffers.
 
 **Não publique o `quadro.arcq`.** Ele leva texturas e shaders do jogo dentro, e pode passar de 100 MB.
+
+## Pular o reflexo da água
+
+O GTA IV desenha a cidade outra vez, num mapa pequeno, só para refletir na água. Ele faz isso mesmo quando a água está escondida atrás dos prédios. Num quadro gravado na rua eram 1.161 de 6.706 desenhos, sem nenhum efeito na imagem.
+
+Para ligar: F7, F6 até **PULAR REFLEXO** e F5. A escolha fica guardada. O menu mostra o que está acontecendo:
+
+| No menu | O que é |
+|---|---|
+| DESLIGADO | O jogo desenha tudo, como sempre |
+| PROCURANDO | A camada ainda não achou o mapa do reflexo |
+| DESENHANDO | Há água na tela, ou houve há menos de meio segundo |
+| PULANDO | Nenhuma água na tela, e o reflexo não está sendo desenhado |
+
+Quando a água volta a aparecer, o reflexo dela volta alguns quadros depois, que é o tempo de a placa responder. Para comparar, meça com F9 no mesmo lugar, com e sem: as medições em que o reflexo foi pulado saem com "+ Sem reflexo".
+
+Um quadro gravado com **GRAVAR QUADRO** sai sempre inteiro, com o reflexo.
 
 ## Ler o painel
 

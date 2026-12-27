@@ -13,6 +13,7 @@ struct Quadro {
     float efeitos_ms = -1;   // o que os efeitos gastaram da placa; negativo se ainda não há resposta
     bool com_efeitos = false;
     bool com_escala = false;  // o jogo desenhou menor e a camada ampliou
+    bool sem_reflexo = false;  // o reflexo da água foi pulado
     // Do raio-x; negativos quando ele estava desligado.
     float chamadas = -1;     // chamadas do jogo ao device
     float desenhos = -1;

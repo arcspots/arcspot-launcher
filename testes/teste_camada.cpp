@@ -10,6 +10,7 @@
 #include "../camada/escala.h"
 #include "../camada/funcoes_d3d9.h"
 #include "../camada/raio_x.h"
+#include "../camada/reflexo.h"
 #include "../camada/versao.h"
 #include "falso/jogo_falso.h"
 
@@ -36,6 +37,7 @@ struct Jogo {
     Placa* placa = nullptr;
     int desenhos = 0, ajustes = 0;  // o que o "jogo" pede à placa em cada quadro
     bool etapas = false;            // metade dos desenhos num alvo de sombra, metade na tela
+    int no_mapa = 0, na_agua = 0, em_dois_alvos = 0;   // desenhos da cidade no mapa do reflexo, e da água que lê ele
     int antes_de_trocar = 0;        // desenhos no começo do quadro, antes da primeira troca de alvo
 
     Jogo() {
@@ -57,6 +59,21 @@ struct Jogo {
             g_falso.relogio_ms += ms;
             for (int k = 0; k < ajustes; ++k) device->SetRenderState(static_cast<D3DRENDERSTATETYPE>(200), 1200);
             for (int k = 0; k < antes_de_trocar; ++k) device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+            if (no_mapa) {
+                device->SetRenderTarget(0, &placa->mapa.face);
+                if (em_dois_alvos) device->SetRenderTarget(1, &placa->outro_alvo);
+                for (int k = 0; k < em_dois_alvos; ++k) device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+                if (em_dois_alvos) device->SetRenderTarget(1, nullptr);
+                for (int k = em_dois_alvos; k < no_mapa; ++k) device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+                device->SetRenderTarget(0, &placa->tela);
+                device->SetTexture(1, &placa->mapa);  // e fica ligado o resto do quadro, como no GTA IV
+                device->SetPixelShader(&placa->ps_seco);
+                device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+                device->SetPixelShader(&placa->ps_da_agua);
+                for (int k = 0; k < na_agua; ++k) device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+                device->SetPixelShader(&placa->ps_seco);
+                device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
+            }
             if (etapas) device->SetRenderTarget(0, &placa->sombra);
             for (int k = 0; k < desenhos / 2; ++k) device->DrawIndexedPrimitive(D3DPRIMITIVETYPE_ZERO, 0, 0, 3, 0, 1);
             if (etapas) device->SetRenderTarget(0, &placa->tela);
@@ -274,7 +291,7 @@ TESTE("painel: o que muda aparece na hora, e so fica folha do que esta na tela")
     j.apertar(VK_F6);  // a linha marcada desce: o menu muda
     j.quadros(5);
     EXIGE(j.placa->tela.px != antes);
-    j.apertar(VK_F6, 7);  // volta para a primeira linha
+    j.apertar(VK_F6, 8);  // volta para a primeira linha
     j.apertar(VK_F7);
     j.quadros(5);
     EXIGE(g_folhas < com_menu && g_folhas > 0);
@@ -422,7 +439,7 @@ TESTE("menu: segurar a tecla anda rapido, mas nao fica ligando e desligando") {
     g_falso.teclas[VK_F5] = false;
     j.quadros(1);
     EXIGE(j.placa->ultimos_ajustes[1] > 0.5f);
-    j.apertar(VK_F6, 6);  // volta para a linha que liga e desliga, passando pelo raio-x e a linha do tempo
+    j.apertar(VK_F6, 7);  // volta para a linha que liga e desliga, passando pelas outras
     const int antes = j.placa->desenhos;
     g_falso.teclas[VK_F5] = true;
     j.quadros(100);
@@ -647,7 +664,7 @@ TESTE("raio-x: desliga pelo menu, volta a tabela de sempre e grava o relatorio")
     const uint32_t antes = todas_as_vezes();
     j.quadros(10);
     EXIGE(todas_as_vezes() == antes);
-    j.apertar(VK_F6, 3);  // volta para a linha dos efeitos
+    j.apertar(VK_F6, 4);  // volta para a linha dos efeitos
     j.apertar(VK_F7);
     j.desenhos = j.ajustes = 0;
     j.placa->custo_do_desenho_ms = 0;
@@ -669,7 +686,7 @@ TESTE("raio-x: conta as chamadas que vem de outras threads do jogo") {
     // 10 chamadas em 11 quadros (o do F5 que desliga também conta).
     EXIGE(contem(r, "11 quadros") && contem(r, "  de outras threads          0.9 chamadas") && contem(r, "  espera no Present         4.00 ms"));
     EXIGE(contem(r, "CreateVertexBuffer                         0.9"));
-    j.apertar(VK_F6, 3);
+    j.apertar(VK_F6, 4);
     j.apertar(VK_F7);
 }
 
@@ -689,7 +706,7 @@ void gravar_linha(Jogo& j, double ms = 16) {
         }
         j.quadros(1, ms);
     }
-    j.apertar(VK_F6, 2);
+    j.apertar(VK_F6, 3);
     j.apertar(VK_F7);
 }
 
@@ -720,7 +737,7 @@ TESTE("linha do tempo: trocar a resolucao no meio cancela, solta tudo da placa e
     j.reset(1920, 1080);  // falharia se sobrasse alguma consulta nossa
     EXIGE(contem(registro(), "linha do tempo cancelada") && capa_de(j.device)->tabela == capa_de(j.device)->base);
     j.quadros(5);
-    j.apertar(VK_F6, 2);
+    j.apertar(VK_F6, 3);
     j.apertar(VK_F7);
     EXIGE(!contem(registro(), "linha do tempo salva"));
 }
@@ -768,7 +785,7 @@ void pedir_quadro(Jogo& j) {
 void fechar_menu(Jogo& j) {
     g_falso.teclas[VK_F5] = false;
     j.quadros(1);
-    j.apertar(VK_F6);
+    j.apertar(VK_F6, 2);
     j.apertar(VK_F7);
 }
 
@@ -844,6 +861,124 @@ TESTE("gravar quadro: espera a medicao acabar, e nao entra nas contas dela") {
 TESTE("os nomes das funcoes batem com as posicoes que a camada usa") {
     EXIGE(arc::posicao_de("Present") == 17 && arc::posicao_de("Reset") == 16 && arc::posicao_de("PresentEx") == 121);
     EXIGE(arc::posicao_de("DrawIndexedPrimitive") == 82 && arc::posicao_de("CreateQuery") == 118 && arc::posicao_de("Nada") == -1);
+}
+
+// ---------------------------------------------------------------- pular o reflexo da água
+
+TESTE("reflexo: o codigo do shader diz quais texturas ele le") {
+    constexpr uint32_t kDcl = 0x0200001F, k2d = 0x90000000, kFim = 0x0000FFFF;
+    const auto s = [](uint32_t n) { return 0xA00F0800u | n; };
+    const std::vector<uint32_t> agua = {0xFFFF0300, 0x0002FFFE, kDcl, kFim, kDcl, k2d, s(1), kDcl, k2d, s(15), 0x02000001, 0x800F0800, 0x80E40000, kFim};
+    EXIGE(arc::lugares_lidos(agua.data(), agua.size()) == (1u << 1 | 1u << 15));  // o comentario nao conta
+    const std::vector<uint32_t> entrada = {0xFFFF0300, kDcl, 0x80000005, 0x90030001, kFim};  // dcl_texcoord v1
+    EXIGE(arc::lugares_lidos(entrada.data(), entrada.size()) == 0);
+    const std::vector<uint32_t> antigo = {0xFFFF0104, 0x00000042, 0xB00F0000, kFim};
+    EXIGE(arc::lugares_lidos(antigo.data(), antigo.size()) == 0xFFFF);              // na duvida, todas
+    EXIGE(arc::lugares_lidos(agua.data(), agua.size() - 1) == 0xFFFF && arc::lugares_lidos(agua.data(), 0) == 0xFFFF);
+}
+
+// Quantos desenhos chegaram na placa em `n` quadros, por quadro.
+double chegaram(Jogo& j, int n) {
+    const int antes = j.placa->do_jogo["DrawIndexedPrimitive"];
+    j.quadros(n);
+    return static_cast<double>(j.placa->do_jogo["DrawIndexedPrimitive"] - antes) / n;
+}
+void escolher_reflexo(Jogo& j) {  // abre o menu, vai até a última linha, aperta F5 e fecha
+    j.apertar(VK_F7);
+    j.apertar(VK_F6, 8);
+    j.apertar(VK_F5);
+    j.apertar(VK_F6);
+    j.apertar(VK_F7);
+}
+
+TESTE("reflexo: sem agua na tela, os desenhos do mapa deixam de ir para a placa") {
+    Jogo& j = jogo();
+    j.placa->ps_da_agua.codigo = {0xFFFF0300, 0x0200001F, 0x90000000, 0xA00F0801, 0x0000FFFF};  // le o lugar 1
+    j.placa->ps_seco.codigo = {0xFFFF0300, 0x0200001F, 0x90000000, 0xA00F0800, 0x0000FFFF};     // le so o 0
+    j.device->SetRenderTarget(1, nullptr);
+    j.no_mapa = 60;
+    j.na_agua = 5;
+    j.placa->pontos_da_agua = 0;
+    EXIGE(chegaram(j, 40) == 67);  // de fabrica, desligado
+    escolher_reflexo(j);
+    EXIGE(g_falso.ini[L"reflexo/pular"] == L"1" && arc::reflexo().estado() != arc::Reflexo::Estado::desligado);
+    j.quadros(3);
+    EXIGE(contem(registro(), "reflexo: o mapa e o de 640x256, com 60 desenhos"));
+    j.placa->vistos = 0;
+    EXIGE(chegaram(j, 5) == 67 && j.placa->vistos == 25);  // so os que leem o mapa entram na pergunta
+    j.quadros(35);
+    EXIGE(arc::reflexo().estado() == arc::Reflexo::Estado::pulando && chegaram(j, 20) == 7);
+    EXIGE(contem(registro(), "sem agua na tela, pulando 60 desenhos por quadro"));
+}
+
+TESTE("reflexo: a agua aparece, e o mapa volta quando a placa responde") {
+    Jogo& j = jogo();
+    j.placa->pontos_da_agua = 1;
+    EXIGE(chegaram(j, 3) < 60);
+    EXIGE(chegaram(j, 40) == 67 && arc::reflexo().estado() == arc::Reflexo::Estado::desenhando);
+    j.placa->pontos_da_agua = 0;
+    EXIGE(chegaram(j, 30) == 67);  // meio segundo sem ver nada antes de pular
+    j.quadros(5);
+    EXIGE(chegaram(j, 10) == 7);
+    // Sem poder perguntar, desenha.
+    j.reset(1920, 1080);
+    j.placa->nega_relogio = true;
+    EXIGE(chegaram(j, 60) == 67);
+    j.placa->nega_relogio = false;
+    j.quadros(40);
+    EXIGE(chegaram(j, 10) == 7);
+}
+
+TESTE("reflexo: copiar o mapa impede de pular, e desenhar em dois alvos ao mesmo tempo nunca e pulado") {
+    Jogo& j = jogo();
+    j.device->SetRenderTarget(1, &j.placa->outro_alvo);
+    EXIGE(j.placa->ajuste.alvos[1] == &j.placa->outro_alvo && chegaram(j, 10) == 67);
+    j.device->SetRenderTarget(1, nullptr);
+    EXIGE(chegaram(j, 10) == 7);
+    j.em_dois_alvos = 2;  // como o GTA IV faz: so os dois primeiros
+    EXIGE(chegaram(j, 10) == 9);
+    j.em_dois_alvos = 0;
+    j.device->StretchRect(&j.placa->mapa.face, nullptr, &j.placa->mapa.face, nullptr, D3DTEXF_NONE);
+    EXIGE(chegaram(j, 25) == 67);
+    j.quadros(10);
+    EXIGE(chegaram(j, 10) == 7);
+}
+
+TESTE("reflexo: com o raio-x e com um quadro gravado no meio") {
+    Jogo& j = jogo();
+    j.apertar(VK_F7);
+    j.apertar(VK_F6, 5);
+    j.apertar(VK_F5);  // raio-x
+    const uint32_t antes = vezes("DrawIndexedPrimitive");
+    EXIGE(chegaram(j, 10) == 7 && vezes("DrawIndexedPrimitive") - antes == 70);  // conta o que foi para a placa
+    j.apertar(VK_F5);
+    j.apertar(VK_F6, 4);
+    j.apertar(VK_F7);
+    EXIGE(chegaram(j, 10) == 7);
+    pedir_quadro(j);
+    j.quadros(1);
+    EXIGE(chegaram(j, 1) == 67 && contem(registro(), "quadro salvo: 67 desenhos"));  // o gravado sai inteiro
+    EXIGE(chegaram(j, 20) == 67);                                                     // e ninguem viu esse quadro
+    fechar_menu(j);
+    fs::remove(pasta() + "quadro.arcq");
+    j.quadros(20);
+    EXIGE(chegaram(j, 10) == 7);
+}
+
+TESTE("reflexo: a medicao diz que foi sem ele, e desligar devolve a tabela de sempre") {
+    Jogo& j = jogo();
+    j.apertar(VK_F9);
+    j.quadros(20);
+    j.apertar(VK_F9);
+    EXIGE(contem(ultima_medicao(), " + Sem reflexo;"));
+    escolher_reflexo(j);
+    EXIGE(g_falso.ini[L"reflexo/pular"] == L"0" && capa_de(j.device)->tabela == capa_de(j.device)->base);
+    EXIGE(chegaram(j, 40) == 67 && arc::reflexo().estado() == arc::Reflexo::Estado::desligado);
+    j.no_mapa = j.na_agua = 0;
+    j.device->SetTexture(1, nullptr);
+    j.device->SetPixelShader(&j.placa->ps);
+    j.device->SetRenderTarget(1, &j.placa->outro_alvo);
+    j.reset(1920, 1080);  // nada nosso ficou na placa
 }
 
 // ---------------------------------------------------------------- outros caminhos

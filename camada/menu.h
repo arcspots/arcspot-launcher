@@ -14,11 +14,13 @@ namespace arc {
 class Menu {
 public:
     static constexpr int kPasso = 5;
-    // A primeira liga e desliga os efeitos; depois dos ajustes vêm o raio-x, a linha do tempo e gravar um quadro.
-    static constexpr int kLinhas = 4 + static_cast<int>(std::size(kControles));
-    static constexpr int kLinhaRaioX = kLinhas - 3;
-    static constexpr int kLinhaDoTempo = kLinhas - 2;
-    static constexpr int kLinhaQuadro = kLinhas - 1;
+    // A primeira liga e desliga os efeitos; depois dos ajustes vêm o raio-x, a linha do tempo, gravar um quadro
+    // e pular o reflexo.
+    static constexpr int kLinhas = 5 + static_cast<int>(std::size(kControles));
+    static constexpr int kLinhaRaioX = kLinhas - 4;
+    static constexpr int kLinhaDoTempo = kLinhas - 3;
+    static constexpr int kLinhaQuadro = kLinhas - 2;
+    static constexpr int kLinhaReflexo = kLinhas - 1;
 
     bool aberto = false;
     int linha = 0;
@@ -40,10 +42,12 @@ public:
     }
 };
 
-// `linha_do_tempo` e `quadro` são o que mostrar nas linhas de gravar ("F5 GRAVA", "GRAVANDO"...). `rodape` é a última
+// `linha_do_tempo` e `quadro` são o que mostrar nas linhas de gravar ("F5 GRAVA", "GRAVANDO"...), e `reflexo` na de
+// pular o reflexo. `rodape` é a última
 // linha: as teclas ou um erro. `topo` é onde o menu começa, embaixo do painel.
 inline std::vector<Retangulo> montar_menu(const Menu& m, const Ajustes& a, bool raio_x, const std::string& linha_do_tempo,
-                                          const std::string& quadro, const std::string& rodape, float topo, unsigned altura_tela) {
+                                          const std::string& quadro, const std::string& reflexo, const std::string& rodape, float topo,
+                                          unsigned altura_tela) {
     const float z = escala(altura_tela);
     const float margem = 8 * z, x = 2 * margem, largura = 190 * z, passo = 13 * z;
     std::vector<Retangulo> r;
@@ -58,9 +62,10 @@ inline std::vector<Retangulo> montar_menu(const Menu& m, const Ajustes& a, bool 
         if (escolhida) r.push_back({margem + 2 * z, y - 3 * z, largura + 2 * margem - 4 * z, passo, paleta::kTrilho});
         const uint32_t tinta = escolhida ? paleta::kTexto : paleta::kFraco;
         if (i >= Menu::kLinhaDoTempo) {
-            const std::string& estado = i == Menu::kLinhaDoTempo ? linha_do_tempo : quadro;
-            escrever(r, x, y, z, tinta, i == Menu::kLinhaDoTempo ? "LINHA DO TEMPO" : "GRAVAR QUADRO");
-            escrever(r, x + 96 * z, y, z, estado == "F5 GRAVA" ? paleta::kFraco : paleta::kAmarelo, estado);
+            const std::string& estado = i == Menu::kLinhaDoTempo ? linha_do_tempo : i == Menu::kLinhaQuadro ? quadro : reflexo;
+            escrever(r, x, y, z, tinta, i == Menu::kLinhaDoTempo ? "LINHA DO TEMPO" : i == Menu::kLinhaQuadro ? "GRAVAR QUADRO" : "PULAR REFLEXO");
+            const uint32_t cor = estado == "PULANDO" ? paleta::kVerde : estado == "F5 GRAVA" || estado == "DESLIGADO" ? paleta::kFraco : paleta::kAmarelo;
+            escrever(r, x + 96 * z, y, z, cor, estado);
             continue;
         }
         if (i == 0 || i == Menu::kLinhaRaioX) {

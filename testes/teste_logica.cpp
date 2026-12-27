@@ -93,7 +93,7 @@ TESTE("painel com tudo ligado e o menu juntos cabem em 720p, 768p e 1080p") {
         const Imagem img = pintar(painel, l, a);
         EXIGE(cabe_na_tela(painel, l, a));
         const float topo = static_cast<float>(img.y + img.altura) + 16;
-        EXIGE(cabe_na_tela(montar_menu(Menu(), Ajustes(), true, "F11 GRAVA", "F11 GRAVA", "F12 DESCE  F10 MENOS  F11 MAIS", topo, a), l, a));
+        EXIGE(cabe_na_tela(montar_menu(Menu(), Ajustes(), true, "F11 GRAVA", "F11 GRAVA", "DESENHANDO", "F12 DESCE  F10 MENOS  F11 MAIS", topo, a), l, a));
     }
 }
 
@@ -120,7 +120,7 @@ TESTE("painel e menu: nenhum texto sai do fundo, nem com os maiores numeros") {
     a.brilho = -100;
     for (unsigned altura : {720u, 1080u, 2160u}) {
         EXIGE(dentro_do_fundo(montar_painel(p, std::vector<Quadro>(200, Quadro{999.f, 1.f}), altura)));
-        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
+        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "PROCURANDO", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
     }
     p.resumo.dentro_ms = -1;
     EXIGE(dentro_do_fundo(montar_painel(p, {}, 1080)));
@@ -168,7 +168,7 @@ TESTE("painel: a escala acrescenta uma linha, e o tempo da placa passa a ser o d
 TESTE("menu: da a volta nas linhas") {
     Menu m;
     for (int i = 0; i < Menu::kLinhas; ++i) m.proxima();
-    EXIGE(m.linha == 0 && Menu::kLinhas == 8 && Menu::kLinhaRaioX == 5 && Menu::kLinhaDoTempo == 6 && Menu::kLinhaQuadro == 7);
+    EXIGE(m.linha == 0 && Menu::kLinhas == 9 && Menu::kLinhaRaioX == 5 && Menu::kLinhaDoTempo == 6 && Menu::kLinhaQuadro == 7 && Menu::kLinhaReflexo == 8);
 }
 
 TESTE("menu: cada linha muda so o seu ajuste, para nos limites e liga os efeitos") {
@@ -200,7 +200,7 @@ TESTE("menu: a primeira linha liga e desliga, sem mexer no resto") {
 TESTE("menu: as linhas do raio-x e das gravacoes nao mexem nos efeitos, e nao repetem") {
     Menu m;
     Ajustes a;
-    for (int linha : {Menu::kLinhaRaioX, Menu::kLinhaDoTempo, Menu::kLinhaQuadro}) {
+    for (int linha : {Menu::kLinhaRaioX, Menu::kLinhaDoTempo, Menu::kLinhaQuadro, Menu::kLinhaReflexo}) {
         m.linha = linha;
         m.mudar(a, 1);
         EXIGE(a == Ajustes() && m.linha_liga_desliga());

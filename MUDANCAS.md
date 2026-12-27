@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.2.0
+
+- **PULAR REFLEXO**, a primeira parte da 2.0, no fim do menu do jogo. Quando nenhuma água aparece na tela, a camada pula os desenhos do reflexo dela. Quando a água aparece, tudo volta a ser desenhado. Vem desligado.
+- As medições feitas com ele saem marcadas com "+ Sem reflexo".
+
 ## 1.1.0
 
 - **Repetir quadro** mede também quanto pesam as etapas com muitos desenhos em imagens pequenas, como as sombras e o reflexo: o tempo do quadro sem elas e quanto a imagem muda. É a medida que decide a 2.0.

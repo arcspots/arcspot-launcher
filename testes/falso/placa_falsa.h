@@ -74,6 +74,31 @@ struct TexturaDoJogo : Contado<IDirect3DTexture9> {
     HRESULT GetSurfaceLevel(UINT, IDirect3DSurface9**) override { return D3DERR_NOTAVAILABLE; }
 };
 
+// O mapa onde o jogo desenha a cidade para o reflexo da água, e um shader que diz o que lê.
+struct MapaDoJogo : TexturaDoJogo {
+    struct FaceDoMapa : SuperficieDoJogo {
+        MapaDoJogo* dona = nullptr;
+        HRESULT GetContainer(REFIID, void** saida) override {
+            dona->AddRef();
+            *saida = static_cast<IDirect3DBaseTexture9*>(dona);
+            return D3D_OK;
+        }
+    } face;
+    MapaDoJogo() {
+        face.dona = this;
+        face.ajustar(640, 256);
+        face.formato = D3DFMT_A16B16G16R16F;
+    }
+};
+struct ShaderDoJogo : Contado<IDirect3DPixelShader9> {
+    std::vector<uint32_t> codigo;
+    HRESULT GetFunction(void* saida, UINT* bytes) override {
+        if (saida) memcpy(saida, codigo.data(), codigo.size() * 4);
+        *bytes = static_cast<UINT>(codigo.size() * 4);
+        return D3D_OK;
+    }
+};
+
 // A folha onde a camada pinta o painel antes de copiar. Mora na memória comum, não na placa.
 struct Folha : DaCamada<IDirect3DSurface9>, Pontos {
     static constexpr UINT kSobra = 3;  // a placa pode guardar linhas mais largas que a imagem
@@ -197,6 +222,11 @@ struct Placa : IDirect3DDevice9Ex {
     SuperficieDoJogo tela, alvo, outro_alvo, profundidade;
     SuperficieDoJogo sombra;  // um alvo do jogo de outro tamanho e formato, para as etapas
     TexturaDoJogo textura;
+    std::map<DWORD, IDirect3DBaseTexture9*> outras_texturas;  // ligadas pelo jogo nos outros lugares
+    MapaDoJogo mapa;
+    ShaderDoJogo ps_da_agua, ps_seco;
+    UINT64 pontos_da_agua = 0;   // o que a placa responde
+    int consultas_abertas = 0, vistos = 0;  // desenhos dentro de uma pergunta de pontos
     Contado<IDirect3DVertexShader9> vs;
     Contado<IDirect3DPixelShader9> ps;
     Contado<IDirect3DVertexDeclaration9> formato;
@@ -223,7 +253,8 @@ struct Placa : IDirect3DDevice9Ex {
     // Nada do jogo ficou com referência a mais ou a menos.
     bool referencias_em_dia() const {
         return g_emprestados == 0 && tela.refs == 1 && alvo.refs == 1 && outro_alvo.refs == 1 && profundidade.refs == 1 &&
-               textura.refs == 1 && vs.refs == 1 && ps.refs == 1 && formato.refs == 1 && vertices.refs == 1;
+               textura.refs == 1 && vs.refs == 1 && ps.refs == 1 && formato.refs == 1 && vertices.refs == 1 &&
+               mapa.refs == 1 && mapa.face.refs == 1 && ps_da_agua.refs == 1 && ps_seco.refs == 1;
     }
 
     // ---- IUnknown e quadro
@@ -339,6 +370,7 @@ struct Placa : IDirect3DDevice9Ex {
         return D3D_OK;
     }
     HRESULT StretchRect(IDirect3DSurface9* de, const RECT* a, IDirect3DSurface9* para, const RECT* b, D3DTEXTUREFILTERTYPE filtro) override {
+        if (de == &mapa.face) return anotar("StretchRect");  // do jogo
         if (para == &tela) {
             // A ampliação simples da escala: do quadro do jogo para a tela, sem a curva.
             const Textura& f = *static_cast<Face*>(de)->dona;
@@ -394,8 +426,8 @@ struct Placa : IDirect3DDevice9Ex {
     }
     HRESULT SetSamplerState(DWORD i, D3DSAMPLERSTATETYPE q, DWORD v) override { EXIGE(i == 0); return mudar(ajuste.amostragem[q], v); }
     HRESULT GetSamplerState(DWORD i, D3DSAMPLERSTATETYPE q, DWORD* v) override { if (i || !ajuste.amostragem.count(q)) return D3DERR_INVALIDCALL; *v = ajuste.amostragem.at(q); return D3D_OK; }
-    HRESULT SetTexture(DWORD i, IDirect3DBaseTexture9* t) override { EXIGE(i == 0); return mudar(ajuste.textura, t); }
-    HRESULT GetTexture(DWORD i, IDirect3DBaseTexture9** t) override { if (i) { *t = nullptr; return D3DERR_INVALIDCALL; } return emprestar(ajuste.textura, t); }
+    HRESULT SetTexture(DWORD i, IDirect3DBaseTexture9* t) override { if (i) { EXIGE(!t || t == &mapa); outras_texturas[i] = t; return D3D_OK; } return mudar(ajuste.textura, t); }
+    HRESULT GetTexture(DWORD i, IDirect3DBaseTexture9** t) override { if (i) return emprestar(outras_texturas[i], t); return emprestar(ajuste.textura, t); }
     HRESULT SetVertexShader(IDirect3DVertexShader9* s) override { return mudar(ajuste.vs, s); }
     HRESULT GetVertexShader(IDirect3DVertexShader9** s) override { return emprestar(ajuste.vs, s); }
     HRESULT SetPixelShader(IDirect3DPixelShader9* s) override { return mudar(ajuste.ps, s); }
@@ -428,6 +460,7 @@ struct Placa : IDirect3DDevice9Ex {
     }
     HRESULT DrawPrimitive(D3DPRIMITIVETYPE, UINT, UINT) override { return anotar("DrawPrimitive"); }
     HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT) override {
+        vistos += consultas_abertas;
         return anotar("DrawIndexedPrimitive", custo_do_desenho_ms);
     }
     HRESULT DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE, UINT, UINT, UINT, const void*, D3DFORMAT, const void*, UINT) override {
@@ -585,7 +618,8 @@ inline HRESULT Troca::GetPresentParameters(D3DPRESENT_PARAMETERS* p) {
 }
 
 inline HRESULT Pergunta::Issue(DWORD o_que) {
-    EXIGE(o_que == D3DISSUE_END || tipo == D3DQUERYTYPE_TIMESTAMPDISJOINT);
+    EXIGE(o_que == D3DISSUE_END || tipo == D3DQUERYTYPE_TIMESTAMPDISJOINT || tipo == D3DQUERYTYPE_OCCLUSION);
+    if (tipo == D3DQUERYTYPE_OCCLUSION) placa.consultas_abertas += o_que == D3DISSUE_BEGIN ? 1 : -1;
     if (o_que == D3DISSUE_BEGIN) {
         EXIGE(!aberta);
         aberta = true;
@@ -596,6 +630,7 @@ inline HRESULT Pergunta::Issue(DWORD o_que) {
     valor = tipo == D3DQUERYTYPE_TIMESTAMPFREQ ? 1000000000ull
             : tipo == D3DQUERYTYPE_TIMESTAMP   ? static_cast<UINT64>((g_falso.relogio_ms + placa.desenhos * placa.efeito_ms) * 1e6)
                                                : 0;
+    if (tipo == D3DQUERYTYPE_OCCLUSION) valor = placa.pontos_da_agua;
     pronta_no_quadro = placa.entregues + 2;
     return S_OK;
 }

@@ -16,6 +16,7 @@
 #include "placa.h"
 #include "quadros.h"
 #include "raio_x.h"
+#include "reflexo.h"
 #include "teclas.h"
 #include "versao.h"
 
@@ -44,6 +45,16 @@ bool gravar_ajustes(const Ajustes& a) {
     return ok;
 }
 
+// O que o menu mostra na linha de pular o reflexo.
+std::string estado_do_reflexo() {
+    switch (reflexo().estado()) {
+        case Reflexo::Estado::procurando: return "PROCURANDO";
+        case Reflexo::Estado::desenhando: return "DESENHANDO";
+        case Reflexo::Estado::pulando: return "PULANDO";
+        default: return "DESLIGADO";
+    }
+}
+
 bool jogo_na_frente() {
     DWORD dono = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &dono);
@@ -63,6 +74,7 @@ public:
 private:
     void ler_teclas(double agora);
     void alternar_raio_x(double agora);
+    void alternar_reflexo(double agora);
     void comecar_linha(IDirect3DDevice9* d, double agora);
     void terminar_linha(double agora);
     std::string estado_da_linha() const;
@@ -94,6 +106,8 @@ private:
     std::string resolucao_ = "?";   // onde o jogo desenha
     bool raio_x_ = false;
     RaioX raio_;
+    bool reflexo_ = false;           // pular o reflexo da água quando ela não aparece
+    bool reflexo_no_ini_ = ler_opcao(L"reflexo", L"pular", 0) != 0;  // até o primeiro quadro
     bool pediu_linha_ = false;       // F5 na linha do tempo; ela começa quando houver um device à mão
     bool linha_ligou_raio_ = false;  // a linha precisa do raio-x e o liga sozinha, se estava desligado
 
@@ -144,6 +158,8 @@ void Sessao::ler_teclas(double agora) {
     if (desce) menu_.proxima();
     if (mais != menos && menu_.linha == Menu::kLinhaRaioX) {
         alternar_raio_x(agora);
+    } else if (mais != menos && menu_.linha == Menu::kLinhaReflexo) {
+        alternar_reflexo(agora);
     } else if (mais != menos && menu_.linha == Menu::kLinhaDoTempo) {
         pediu_linha_ = linha_do_tempo().estado() == LinhaDoTempo::Estado::parada;
     } else if (mais != menos && menu_.linha == Menu::kLinhaQuadro) {
@@ -226,6 +242,7 @@ void Sessao::antes_do_reset() {
     }
     pediu_quadro_ = false;
     efeitos_.soltar();
+    reflexo().soltar();
     // As consultas à placa também prenderiam o Reset. O que já foi gravado se perde.
     if (linha_do_tempo().estado() != LinhaDoTempo::Estado::parada) {
         linha_do_tempo().soltar();
@@ -249,6 +266,12 @@ void Sessao::alternar_raio_x(double agora) {
     raio_x_ = true;
 }
 
+void Sessao::alternar_reflexo(double agora) {
+    if (!ligar_reflexo(!reflexo_)) return avisar("ERRO AO PULAR O REFLEXO: VEJA O CAMADA.LOG", agora);
+    reflexo_ = !reflexo_;
+    if (!gravar_opcao(L"reflexo", L"pular", reflexo_ ? 1 : 0)) avisar("ERRO AO SALVAR A ESCOLHA", agora);
+}
+
 bool Sessao::salvar_raio_x() {
     const std::string titulo = formatar("ARCSPOT %s, raio-x do device, %s, %s, %s", ARCSPOT_VERSAO, api_.c_str(),
                                         resolucao_.c_str(), ler_rotulo().c_str());
@@ -266,6 +289,7 @@ std::string Sessao::rotulo(const std::vector<Quadro>& q) const {
     const auto contar = [&](auto teve) { return static_cast<size_t>(std::count_if(q.begin(), q.end(), teve)); };
     return ler_rotulo() + marca("Efeitos", contar([](const Quadro& x) { return x.com_efeitos; })) +
            marca("Escala", contar([](const Quadro& x) { return x.com_escala; })) +
+           marca("Sem reflexo", contar([](const Quadro& x) { return x.sem_reflexo; })) +
            marca("Raio-X", contar([](const Quadro& x) { return x.chamadas >= 0; }));
 }
 
@@ -333,7 +357,7 @@ void Sessao::repintar(bool com_painel, double agora) {
         const std::string teclas = tecla_desce_.nome() + " DESCE  " + tecla_menos_.nome() + " MENOS  " + tecla_mais_.nome() + " MAIS";
         const std::string rodape = efeitos_.falhou() ? "ERRO: VEJA O CAMADA.LOG" : teclas;
         const std::string quadro = pediu_quadro_ ? "GRAVANDO" : tecla_mais_.nome() + " GRAVA";
-        imagem_menu_ = pintar(montar_menu(menu_, ajustes_, raio_x_, estado_da_linha(), quadro, rodape, topo_do_menu, altura_),
+        imagem_menu_ = pintar(montar_menu(menu_, ajustes_, raio_x_, estado_da_linha(), quadro, estado_do_reflexo(), rodape, topo_do_menu, altura_),
                               largura_, altura_);
     }
 }
@@ -376,7 +400,12 @@ void ampliar_simples(IDirect3DDevice9* d, IDirect3DSurface9* tela, IDirect3DSurf
 void Sessao::antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) {
     const double inicio = agora_ms();
     g_thread_do_quadro.store(GetCurrentThreadId(), std::memory_order_relaxed);
+    reflexo().fim_do_quadro();
     if (gravando_quadro_) terminar_quadro(inicio);  // antes de tudo: a imagem ainda é só do jogo
+    if (reflexo_no_ini_) {
+        reflexo_no_ini_ = false;
+        reflexo_ = ligar_reflexo(true);
+    }
     LinhaDoTempo& linha = linha_do_tempo();
     linha.fim_do_jogo(inicio);
     // Os horários das partes da camada só são tomados enquanto a linha do tempo grava.
@@ -418,6 +447,7 @@ void Sessao::antes_de_apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela) {
         mostrar(d, tela, desc, inicio);
         t = marca();
         linha.trecho("painel e menu", t2, t);
+        reflexo().comeco_do_quadro(d, desc.Width, desc.Height);
         // O último: daqui até o próximo Present, tudo é pedido do jogo.
         if (pediu_quadro_) comecar_quadro(d, escala_ativa_ ? e.superficie() : tela, inicio);
     }
@@ -433,6 +463,7 @@ void Sessao::depois_de_apresentar(HRESULT hr, double entrou, double saiu) {
         Quadro q{static_cast<float>(saiu - ultimo_), static_cast<float>(saiu - entrou), static_cast<float>(gasto_ms_),
                  efeitos_aplicados_ || escala_aplicada_ ? efeitos_.ultima_ms_na_placa() : -1, efeitos_aplicados_};
         q.com_escala = escala_ativa_;
+        q.sem_reflexo = reflexo().pulados() > 0;
         if (raio_x_) {
             const FotoDoQuadro f = raio_.fechar_quadro(saiu, q.total_ms, q.espera_ms);
             q.chamadas = f.chamadas;

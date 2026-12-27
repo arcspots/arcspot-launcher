@@ -9,6 +9,7 @@
 #include "funcoes_d3d9.h"
 #include "quadro.h"
 #include "raio_x.h"
+#include "reflexo.h"
 
 namespace arc {
 
@@ -249,7 +250,20 @@ void** tabela_do_raio_x() {
     return t;
 }
 
-bool g_raio_x_ligado = false;
+// A que pula o reflexo da água, sozinha ou por cima da do raio-x.
+void** tabela_do_reflexo(bool com_raio_x) {
+    const auto fazer = [](bool contando) {
+        std::vector<Nossa> todas = contando ? funcoes_cronometradas() : std::vector<Nossa>();
+        todas.insert(todas.end(), funcoes_do_reflexo().begin(), funcoes_do_reflexo().end());
+        todas.insert(todas.end(), nossas_do_device().begin(), nossas_do_device().end());
+        return fazer_tabela(kDevice_total, todas, contando ? g_contadores.vezes : nullptr);
+    };
+    static void** const sozinha = fazer(false);
+    static void** const contando = fazer(true);
+    return com_raio_x ? contando : sozinha;
+}
+
+bool g_raio_x_ligado = false, g_reflexo_ligado = false, g_captura_ligada = false;
 
 // A de gravar um quadro. As funções que ela não grava são contadas, para o relatório dizer.
 void** tabela_da_captura() {
@@ -259,6 +273,22 @@ void** tabela_da_captura() {
         return fazer_tabela(kDevice_total, todas, g_passaram_direto);
     }();
     return t;
+}
+
+// A tabela que vale agora, pelo que está ligado. Falso se faltou memória para ela.
+bool usar_tabela(bool captura, bool raio, bool reflexo_da_agua) {
+    void** nova = nullptr;
+    if (captura) nova = tabela_da_captura();
+    else if (reflexo_da_agua) nova = tabela_do_reflexo(raio);
+    else if (raio) nova = tabela_do_raio_x();
+    if (!nova && (captura || reflexo_da_agua || raio)) return false;
+    g_captura_ligada = captura;
+    g_raio_x_ligado = raio;
+    g_reflexo_ligado = reflexo_da_agua;
+    g_reflexo_com_raio_x.store(raio, std::memory_order_relaxed);
+    reflexo().pausar(captura);
+    trocar_tabelas(tabela_do_device(), nova);
+    return true;
 }
 
 HRESULT STDMETHODCALLTYPE nosso_GetDevice(Capa* eu, IDirect3DDevice9** saida) {
@@ -278,7 +308,7 @@ void receber_device(HRESULT hr, T** saida, const D3DPRESENT_PARAMETERS* pp, DWOR
     if (api != "?") anotar_api(api, onde);
     T* const verdadeiro = *saida;
     *saida = vestir_como(verdadeiro, tabela_do_device());
-    if (g_raio_x_ligado) trocar_tabelas(tabela_do_device(), tabela_do_raio_x());
+    usar_tabela(g_captura_ligada, g_raio_x_ligado, g_reflexo_ligado);
     registrar("device criado: " + modo(pp) + formatar(", flags %#lx, api %s%s", flags, api.c_str(),
                                                       *saida != verdadeiro ? "" : " (ERRO: sem memoria para a capa)"));
 }
@@ -326,25 +356,28 @@ void** tabela_do_d3d() {
 }  // namespace
 
 bool ligar_raio_x(bool ligado) {
-    void** const raio = ligado ? tabela_do_raio_x() : nullptr;
-    if (ligado && !raio) {
+    if (!usar_tabela(g_captura_ligada, ligado, g_reflexo_ligado)) {
         registrar("ERRO: sem memoria para o raio-x");
         return false;
     }
-    trocar_tabelas(tabela_do_device(), raio);
-    g_raio_x_ligado = ligado;
     registrar(ligado ? "raio-x ligado" : "raio-x desligado");
     return true;
 }
 
-bool ligar_captura(bool ligada) {
-    void** const gravar = ligada ? tabela_da_captura() : nullptr;
-    if (ligada && !gravar) {
-        registrar("ERRO: sem memoria para gravar o quadro");
+bool ligar_reflexo(bool ligado) {
+    if (!usar_tabela(g_captura_ligada, g_raio_x_ligado, ligado)) {
+        registrar("ERRO: sem memoria para pular o reflexo");
         return false;
     }
-    trocar_tabelas(tabela_do_device(), ligada ? gravar : g_raio_x_ligado ? tabela_do_raio_x() : nullptr);
+    reflexo().ligar(ligado);
+    registrar(ligado ? "pular reflexo: ligado" : "pular reflexo: desligado");
     return true;
+}
+
+bool ligar_captura(bool ligada) {
+    if (usar_tabela(ligada, g_raio_x_ligado, g_reflexo_ligado)) return true;
+    registrar("ERRO: sem memoria para gravar o quadro");
+    return false;
 }
 
 // O modo da área de trabalho, antes de o jogo trocar qualquer coisa: é o tamanho que a escala usa.
