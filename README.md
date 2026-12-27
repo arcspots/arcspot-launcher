@@ -4,11 +4,11 @@ A graphics layer, frame profiler, frame capture tool and launcher for **GTA IV**
 
 The layer sits between the game and Direct3D 9. It measures every frame on the CPU and the GPU, works out which one is holding the frame rate back, and draws its own overlay, menu and image effects inside the game.
 
-| Effects off | Effects on |
+| Effects off | Effects on (70, 40, 10, 5) |
 |---|---|
 | [![GTA IV with the overlay and menu open, effects off](docs/imagens/sem-efeitos.jpg)](docs/imagens/sem-efeitos.jpg) | [![The same street with the effects on, brighter and sharper](docs/imagens/com-efeitos.jpg)](docs/imagens/com-efeitos.jpg) |
 
-Version 1.0.0 in the game, on Vulkan with a GTX 1050 at 1920x1080. Effects on: sharpness 70, brightness 55, contrast 15, saturation 5. The camera moved a little between the two shots, so they compare the look, not the speed. The layer's own GPU timer puts the effects at 0.39 ms per frame. The readout in the top corner is MSI Afterburner, which isn't part of this project.
+In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 1.4.0 on the right. Effects on: sharpness 70, brightness 40, contrast 10, saturation 5. The shots come from different sessions, with different traffic and options turned on, so they compare the look, not the speed. The layer's own GPU timer puts the effects at 0.39 ms per frame. The readout in the top corner is MSI Afterburner, which isn't part of this project.
 
 ## What it does
 

@@ -41,9 +41,11 @@ Vêm desligados. Mexer em qualquer um deles liga todos, e a primeira linha do me
 
 Com tudo em zero, a imagem é exatamente a do jogo.
 
-| Sem efeitos | Com efeitos (70, 55, 15 e 5) |
+| Sem efeitos | Com efeitos (70, 40, 10 e 5) |
 |---|---|
 | ![Uma rua do GTA IV sem os efeitos](imagens/sem-efeitos.jpg) | ![A mesma rua com os efeitos, mais clara e nítida](imagens/com-efeitos.jpg) |
+
+As fotos são de partidas diferentes, com outro trânsito e outras opções ligadas. Servem para comparar a imagem, não o FPS.
 
 ## Escala de resolução
 
