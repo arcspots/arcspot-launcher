@@ -965,12 +965,21 @@ TESTE("reflexo: com o raio-x e com um quadro gravado no meio") {
     EXIGE(chegaram(j, 10) == 7);
 }
 
-TESTE("reflexo: a medicao diz que foi sem ele, e desligar devolve a tabela de sempre") {
+TESTE("reflexo: o F9 alterna com e sem ele e diz a diferenca, e desligar devolve a tabela de sempre") {
     Jogo& j = jogo();
     j.apertar(VK_F9);
     j.quadros(20);
     j.apertar(VK_F9);
-    EXIGE(contem(ultima_medicao(), " + Sem reflexo;"));
+    EXIGE(contem(ultima_medicao(), " + Reflexo alternado;") && contem(registro(), "MECA UNS 30 S SEM AGUA NA TELA"));
+    // Cada desenho custa: com os 60 do mapa, 0,6 ms a mais por quadro.
+    j.placa->custo_do_desenho_ms = 0.01;
+    j.apertar(VK_F9);
+    const double media = chegaram(j, 900);
+    EXIGE(media > 30 && media < 45);  // metade dos quadros com 67, metade com 7
+    j.apertar(VK_F9);
+    EXIGE(contem(registro(), "diferenca de 0.60 ms, e sem ele foi mais rapido em 1") && contem(registro(), "aviso: SEM REFLEXO 20.1 MS, COM 20.7"));
+    EXIGE(chegaram(j, 100) == 7);  // acabou a medicao, volta a pular sempre
+    j.placa->custo_do_desenho_ms = 0;
     escolher_reflexo(j);
     EXIGE(g_falso.ini[L"reflexo/pular"] == L"0" && capa_de(j.device)->tabela == capa_de(j.device)->base);
     EXIGE(chegaram(j, 40) == 67 && arc::reflexo().estado() == arc::Reflexo::Estado::desligado);

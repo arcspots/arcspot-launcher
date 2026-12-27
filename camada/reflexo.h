@@ -32,8 +32,11 @@ public:
     void ligar(bool ligado);
     // Outra tabela de funções está no lugar, e não dá para ver o que o jogo faz.
     void pausar(bool pausado) { pausado_ = pausado; }
+    // Para medir: mesmo sem água na tela, desenha o reflexo um bloco de quadros sim, outro não.
+    void alternar(bool alternando) { alternando_ = alternando; }
     Estado estado() const;
     uint32_t pulados() const { return pulados_antes_; }  // no último quadro inteiro
+    bool podia_pular() const { return podia_antes_; }
 
     void fim_do_quadro();                                // antes de qualquer desenho nosso
     void comeco_do_quadro(IDirect3DDevice9* d, UINT largura, UINT altura);  // depois deles
@@ -84,6 +87,8 @@ private:
     Consulta consultas_[kConsultas];
     Consulta* aberta_ = nullptr;
     uint32_t pulados_ = 0, pulados_antes_ = 0;
+    bool alternando_ = false;
+    bool podia_ = false, podia_antes_ = false;  // neste quadro e no último inteiro
     bool avisou_que_pulou_ = false;
 };
 

@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.2.1
+
+- Com o **PULAR REFLEXO** ligado, o F9 alterna sozinho blocos de quadros com e sem o reflexo, e diz no fim se pular ajuda e quanto. Duas medições separadas variam mais que essa diferença.
+
 ## 1.2.0
 
 - **PULAR REFLEXO**, a primeira parte da 2.0, no fim do menu do jogo. Quando nenhuma água aparece na tela, a camada pula os desenhos do reflexo dela. Quando a água aparece, tudo volta a ser desenhado. Vem desligado.

@@ -14,6 +14,7 @@ struct Quadro {
     bool com_efeitos = false;
     bool com_escala = false;  // o jogo desenhou menor e a camada ampliou
     bool sem_reflexo = false;  // o reflexo da água foi pulado
+    bool podia_pular = false;  // nenhuma água na tela, mesmo se ele foi desenhado para comparar
     // Do raio-x; negativos quando ele estava desligado.
     float chamadas = -1;     // chamadas do jogo ao device
     float desenhos = -1;

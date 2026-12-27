@@ -7,6 +7,7 @@
 #include "ajustes.h"
 #include "arquivos.h"
 #include "captura.h"
+#include "comparacao.h"
 #include "direct3d.h"
 #include "efeitos.h"
 #include "escala.h"
@@ -145,6 +146,7 @@ void Sessao::ler_teclas(double agora) {
             terminar_medicao(agora);
         } else {
             medidor_.comecar();
+            reflexo().alternar(reflexo_);
             if (raio_x_) raio_.zerar();  // o raio_x.txt fica sendo o desta medição
         }
     }
@@ -289,7 +291,7 @@ std::string Sessao::rotulo(const std::vector<Quadro>& q) const {
     const auto contar = [&](auto teve) { return static_cast<size_t>(std::count_if(q.begin(), q.end(), teve)); };
     return ler_rotulo() + marca("Efeitos", contar([](const Quadro& x) { return x.com_efeitos; })) +
            marca("Escala", contar([](const Quadro& x) { return x.com_escala; })) +
-           marca("Sem reflexo", contar([](const Quadro& x) { return x.sem_reflexo; })) +
+           marca("Reflexo alternado", contar([](const Quadro& x) { return x.podia_pular; })) +
            marca("Raio-X", contar([](const Quadro& x) { return x.chamadas >= 0; }));
 }
 
@@ -301,6 +303,7 @@ void Sessao::guardar_ajustes(double agora) {
 
 void Sessao::terminar_medicao(double agora) {
     const std::vector<Quadro> q = medidor_.parar();
+    reflexo().alternar(false);
     if (q.size() < 2) return avisar("MEDICAO CURTA DEMAIS", agora);
     const Resumo r = resumir(q);
     SYSTEMTIME s;
@@ -330,7 +333,14 @@ void Sessao::terminar_medicao(double agora) {
     const bool ok3 = !raio_x_ || salvar_raio_x();  // com o raio-x ligado, o relatório é desta medição
     registrar(formatar("medicao: %.1f s, %.1f FPS, 1%% low %.1f%s", r.duracao_s, r.fps, r.um_porcento,
                        ok1 && ok2 && ok3 ? "" : " (ERRO ao gravar)"));
-    avisar(ok1 && ok2 && ok3 ? formatar("SALVO: %.0f FPS  1%% LOW %.0f", r.fps, r.um_porcento) : "ERRO AO SALVAR A MEDICAO", agora);
+    if (!(ok1 && ok2 && ok3)) return avisar("ERRO AO SALVAR A MEDICAO", agora);
+    if (!reflexo_) return avisar(formatar("SALVO: %.0f FPS  1%% LOW %.0f", r.fps, r.um_porcento), agora);
+    const Comparacao c = comparar_reflexo(q);
+    registrar(formatar("reflexo alternado: com %.2f ms, sem %.2f ms; diferenca de %.2f ms, e sem ele foi mais rapido em %u de %u trocas",
+                       c.com_ms, c.sem_ms, c.ganho_ms, static_cast<unsigned>(c.sem_mais_rapido), static_cast<unsigned>(c.trocas)));
+    avisar(!c.bastante()              ? "MECA UNS 30 S SEM AGUA NA TELA"
+           : c.ajudou() || c.piorou() ? formatar("SEM REFLEXO %.1f MS, COM %.1f", c.sem_ms, c.com_ms)
+                                      : "REFLEXO: SEM DIFERENCA CLARA", agora);
 }
 
 void Sessao::repintar(bool com_painel, double agora) {
@@ -464,6 +474,7 @@ void Sessao::depois_de_apresentar(HRESULT hr, double entrou, double saiu) {
                  efeitos_aplicados_ || escala_aplicada_ ? efeitos_.ultima_ms_na_placa() : -1, efeitos_aplicados_};
         q.com_escala = escala_ativa_;
         q.sem_reflexo = reflexo().pulados() > 0;
+        q.podia_pular = reflexo().podia_pular();
         if (raio_x_) {
             const FotoDoQuadro f = raio_.fechar_quadro(saiu, q.total_ms, q.espera_ms);
             q.chamadas = f.chamadas;

@@ -3,6 +3,7 @@
 #include <iterator>
 
 #include "arquivos.h"
+#include "comparacao.h"
 #include "funcoes_d3d9.h"
 #include "raio_x.h"
 
@@ -76,7 +77,7 @@ void Reflexo::soltar() {
     lidos_.clear();
     shader_ = nullptr;
     lugares_ = outros_alvos_ = desenhos_da_etapa_ = pulados_ = pulados_antes_ = 0;
-    pular_ = lendo_ = avisou_que_pulou_ = false;
+    pular_ = lendo_ = podia_ = podia_antes_ = avisou_que_pulou_ = false;
     conferir_ = true;
     apareceu();
 }
@@ -98,7 +99,8 @@ void Reflexo::alvo(DWORD i, IDirect3DSurface9* s) {
     etapa_desc_ = desc;
     if (!etapa_ || etapa_ != mapa_) return;
     mapa_em_ = quadro_;
-    pular_ = quadro_ - visto_em_ > kSemVer;
+    podia_ = quadro_ - visto_em_ > kSemVer;
+    pular_ = podia_ && !(alternando_ && quadro_ / kQuadrosDoBloco % 2);
 }
 
 void Reflexo::fechar_etapa() {
@@ -228,6 +230,8 @@ void Reflexo::fim_do_quadro() {
     }
     pulados_antes_ = pulados_;
     pulados_ = 0;
+    podia_antes_ = podia_;
+    podia_ = false;
     if (pulados_antes_ && !avisou_que_pulou_) {
         registrar(formatar("reflexo: sem agua na tela, pulando %u desenhos por quadro", pulados_antes_));
         avisou_que_pulou_ = true;

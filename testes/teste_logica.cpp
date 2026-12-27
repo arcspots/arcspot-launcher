@@ -1,5 +1,6 @@
 // As partes que são só conta: medição, painel, menu, teclas e a matemática dos efeitos.
 #include "../camada/diagnostico.h"
+#include "../camada/comparacao.h"
 #include "../camada/menu.h"
 #include "../camada/painel.h"
 #include "../camada/quadros.h"
@@ -62,6 +63,40 @@ TESTE("medidor: grava so entre comecar e parar, e a janela do painel nao cresce 
     m.comecar();
     for (int i = 0; i < 7; ++i) m.quadro({16.f, 1.f});
     EXIGE(m.gravando() && m.parar().size() == 7 && !m.gravando() && m.parar().empty());
+}
+
+// ---------------------------------------------------------------- comparar com e sem o reflexo
+
+// Blocos alternados; a cena fica mais pesada aos poucos, e `ruido` balança cada bloco.
+std::vector<Quadro> alternados(int blocos, float ganho, float ruido) {
+    std::vector<Quadro> v;
+    for (int b = 0; b < blocos; ++b) {
+        for (unsigned i = 0; i < kQuadrosDoBloco; ++i) {
+            Quadro q{20 + 0.05f * static_cast<float>(b) + (b % 4 < 2 ? ruido : -ruido), 1};
+            q.podia_pular = true;
+            q.sem_reflexo = b % 2 != 0;
+            if (q.sem_reflexo) q.total_ms -= ganho;
+            if (i < 3) q.total_ms = 90;  // a troca atrapalha o comeco do bloco
+            v.push_back(q);
+        }
+    }
+    return v;
+}
+
+TESTE("comparar reflexo: acha a diferenca mesmo com a cena ficando mais pesada") {
+    const Comparacao c = comparar_reflexo(alternados(21, 1.5f, 0));
+    EXIGE(c.trocas == 20 && c.sem_mais_rapido == 20 && c.ajudou() && !c.piorou() && c.ganho_ms > 1.4f && c.ganho_ms < 1.6f);
+    EXIGE(comparar_reflexo(alternados(21, -1.5f, 0)).piorou());
+}
+
+TESTE("comparar reflexo: sem diferenca, com ruido ou com poucos quadros, nao inventa") {
+    for (const Comparacao& c : {comparar_reflexo(alternados(21, 0, 0)), comparar_reflexo(alternados(21, 0.1f, 1))}) {
+        EXIGE(c.bastante() && !c.ajudou() && !c.piorou());
+    }
+    EXIGE(!comparar_reflexo(alternados(8, 1.5f, 0)).bastante() && comparar_reflexo({}).trocas == 0);
+    std::vector<Quadro> agua = alternados(21, 1.5f, 0);
+    for (Quadro& q : agua) q.podia_pular = q.sem_reflexo = false;  // agua na tela o tempo todo
+    EXIGE(comparar_reflexo(agua).trocas == 0);
 }
 
 // ---------------------------------------------------------------- painel e menu

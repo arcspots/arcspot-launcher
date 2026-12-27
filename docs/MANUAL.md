@@ -148,7 +148,19 @@ Para ligar: F7, F6 até **PULAR REFLEXO** e F5. A escolha fica guardada. O menu 
 | DESENHANDO | Há água na tela, ou houve há menos de meio segundo |
 | PULANDO | Nenhuma água na tela, e o reflexo não está sendo desenhado |
 
-Quando a água volta a aparecer, o reflexo dela volta alguns quadros depois, que é o tempo de a placa responder. Para comparar, meça com F9 no mesmo lugar, com e sem: as medições em que o reflexo foi pulado saem com "+ Sem reflexo".
+Quando a água volta a aparecer, o reflexo dela volta alguns quadros depois, que é o tempo de a placa responder.
+
+### Quanto ele ajuda
+
+Com a opção ligada e o menu mostrando PULANDO, aperte **F9**, fique parado uns 30 segundos e aperte **F9** de novo. Durante a medição a camada alterna 45 quadros sem o reflexo e 45 com ele, e compara cada bloco com o vizinho. No fim aparece um destes avisos, e os números vão para o `camada.log`:
+
+| Aviso | O que é |
+|---|---|
+| SEM REFLEXO 19.8 MS, COM 21.6 | O tempo de um quadro de cada jeito; pelo menos 8 em cada 10 comparações deram o mesmo lado |
+| REFLEXO: SEM DIFERENCA CLARA | A diferença, se existe, é menor que a variação do jogo |
+| MECA UNS 30 S SEM AGUA NA TELA | Faltaram blocos para comparar |
+
+O FPS dessa medição mistura os dois jeitos. No `medicoes.csv` ela sai com "+ Reflexo alternado".
 
 Um quadro gravado com **GRAVAR QUADRO** sai sempre inteiro, com o reflexo.
 
