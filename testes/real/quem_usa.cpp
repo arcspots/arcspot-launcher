@@ -1,6 +1,6 @@
 // Confere no Windows de verdade quem o F9 diz que usou o processador: uma thread que não para, outra que
 // trabalha metade do tempo e outro programa que não para. O Wine não serve: ele não separa os outros programas.
-//   cl /std:c++17 /utf-8 /EHsc /DNOMINMAX /DWIN32_LEAN_AND_MEAN testes\real\processador.cpp camada\processador.cpp camada\arquivos.cpp
+//   cl /std:c++17 /utf-8 /EHsc /DNOMINMAX /DWIN32_LEAN_AND_MEAN testes\real\quem_usa.cpp camada\processador.cpp camada\arquivos.cpp
 #include <windows.h>
 
 #include <cstdio>
@@ -73,8 +73,8 @@ int main(int quantos, char**) {
     if (threads == std::string::npos || programas == std::string::npos) return 1;
     const std::string das_threads = r.substr(threads, programas - threads), dos_programas = r.substr(programas);
     const size_t segunda = das_threads.find("a que desenha\r\n");
-    bool ok = confere("a thread que nao para", porcentagem(das_threads, "processador"), 80, 100);
-    ok = segunda != std::string::npos && confere("a que para metade do tempo", porcentagem(das_threads.substr(segunda), "processador"), 25, 65) && ok;
-    ok = confere("o outro programa", porcentagem(dos_programas, "processador"), 0.7 * um_nucleo, 1.15 * um_nucleo) && ok;
+    bool ok = confere("a thread que nao para", porcentagem(das_threads, "quem_usa"), 80, 100);
+    ok = segunda != std::string::npos && confere("a que para metade do tempo", porcentagem(das_threads.substr(segunda), "quem_usa"), 25, 65) && ok;
+    ok = confere("o outro programa", porcentagem(dos_programas, "quem_usa"), 0.7 * um_nucleo, 1.15 * um_nucleo) && ok;
     return ok ? 0 : 1;
 }
