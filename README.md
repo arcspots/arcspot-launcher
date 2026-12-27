@@ -113,4 +113,4 @@ Version history: [MUDANCAS.md](MUDANCAS.md).
 
 ## License
 
-No license has been chosen yet. GTA IV belongs to Rockstar Games and Take-Two Interactive; this project is not affiliated with them.
+Released under the [MIT License](LICENSE). GTA IV belongs to Rockstar Games and Take-Two Interactive; this project is not affiliated with them.
