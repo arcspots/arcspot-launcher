@@ -181,6 +181,8 @@ O GTA IV manda para os mapas de sombra muitos objetos que caem fora deles e não
 
 Para ligar: F7, F6 até **PULAR SOMBRAS** e F5. A escolha fica guardada. O menu mostra **PROCURANDO** até a primeira sombra e depois **PULANDO** com o número de desenhos pulados por quadro. Ao chegar num lugar novo, o número sobe aos poucos, enquanto a camada conhece os objetos.
 
+No teste feito no jogo, a 33 FPS e com o processador no limite, pular uns 1.600 desenhos não mudou o FPS: a conta que decide o que pular custa quase o que economiza.
+
 A imagem não deveria mudar. Se alguma sombra sumir ou piscar, desligue e conte onde foi.
 
 Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e aperte **F9** de novo. Os avisos são como os do reflexo: **PULANDO 19.8 MS, SEM PULAR 20.6**, **MESMO FPS, MAS 0.8 MS DE FOLGA** ou **SOMBRAS: SEM DIFERENCA CLARA**. Com o PULAR REFLEXO também ligado, a medição compara só as sombras. No `medicoes.csv` ela sai com "+ Sombras alternadas".
@@ -197,6 +199,12 @@ Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e apert
 
 Durante a medição o painel some e fica só um quadradinho vermelho, para não pesar no resultado. Medição feita com os efeitos sai com "+ Efeitos" na tabela, ou "+ Efeitos em parte" se eles foram ligados ou desligados no meio.
 
+No fim, o `processador.txt` diz quem usou o processador enquanto você media:
+
+- **Ocupado:** quanto de todos os núcleos estava em uso, e quanto disso era o jogo.
+- **A thread que desenha:** perto de 100%, ela não parou, e o que segura o FPS é o trabalho dela, num núcleo só. Bem abaixo disso, ela passou o resto esperando: a placa de vídeo, outra thread do jogo ou um núcleo livre.
+- **Outros programas:** os seis que mais usaram o processador, pelo nome. Se for mandar o arquivo para alguém, veja antes se quer mostrar essa lista.
+
 Para comparar duas situações, meça as duas no mesmo lugar, com o personagem parado e sem alt+tab entre elas. O FPS do GTA IV muda muito de um lugar para outro.
 
 ## Ligar e desligar mods
@@ -212,6 +220,7 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 | `arcspot.ini` | As teclas e os efeitos |
 | `medicoes.csv` | Uma linha por medição, com mods, API, resolução e quanto a camada e os efeitos custaram |
 | `quadros_*.csv` | O tempo de cada quadro de uma medição, o custo da camada e dos efeitos, e o raio-x |
+| `processador.txt` | Quem usou o processador na última medição |
 | `raio_x.txt` | O último raio-x: cada função do DirectX que o jogo usou |
 | `linha_do_tempo.json` | A última linha do tempo, para abrir no Perfetto |
 | `linha_do_tempo.txt` | O diagnóstico dela: quem segura o quadro e onde vai o tempo |

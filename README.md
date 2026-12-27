@@ -13,7 +13,7 @@ In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 
 ## What it does
 
 - **Overlay:** FPS, 1% low, frame time, time spent waiting in `Present`, and the layer's own cost.
-- **Benchmark recording:** one key starts and stops a run. Results go to CSV with the mods, graphics API and resolution used.
+- **Benchmark recording:** one key starts and stops a run. Results go to CSV with the mods, graphics API and resolution used, plus a report of which game threads and other programs used the CPU.
 - **API X-ray:** counts the game's calls to the 134 Direct3D 9 device functions and times 39 of them. When it is off, the game uses a function table with no counters in it.
 - **Frame timeline:** records up to 300 frames or 5 seconds, pass by pass, on the CPU and the GPU, and opens in [Perfetto](https://ui.perfetto.dev).
 - **Frame capture and replay:** saves one whole frame (commands, textures, buffers, shaders and the state left by earlier frames), redraws it outside the game, compares the image pixel by pixel and times it over and over.
@@ -95,7 +95,7 @@ CI runs all of them, the first two on Linux, builds the 32-bit binaries on Windo
 
 ## Status
 
-Current version: **1.4.0**.
+Current version: **1.5.0**.
 
 | | |
 |---|---|

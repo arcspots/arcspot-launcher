@@ -12,6 +12,7 @@
 #include <cwchar>
 #include <map>
 #include <string>
+#include <vector>
 
 // ---------------------------------------------------------------- tipos
 
@@ -34,6 +35,10 @@ struct GUID { uint32_t a; uint16_t b, c; uint8_t d[8]; };
 typedef const GUID& REFIID;
 struct SYSTEMTIME { WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds; };
 union LARGE_INTEGER { long long QuadPart; };
+struct FILETIME { DWORD dwLowDateTime, dwHighDateTime; };
+typedef unsigned long ULONG;
+typedef wchar_t* PWSTR;
+#define MAX_PATH 260
 
 #define WINAPI
 #define CALLBACK
@@ -74,6 +79,10 @@ struct Falso {
     std::map<std::wstring, std::wstring> ini;  // "secao/nome" -> valor
     int gravacoes_no_ini = 0;
     DWORD thread = 4000;  // a thread que está "rodando" agora
+    // Quem o Windows diz que trabalhou, em ms desde que nasceu. O jogo é o programa 42.
+    struct Quem { DWORD numero; const wchar_t* nome; double ms; double nasceu = 0; bool protegido = false; };
+    std::vector<Quem> threads, programas;
+    double livre_ms = 0, total_ms = 0, jogo_ms = 0;
 };
 inline Falso g_falso;
 
@@ -144,6 +153,51 @@ inline DWORD GetCurrentProcessId() { return 42; }
 inline DWORD GetCurrentThreadId() { return g_falso.thread; }
 inline DWORD GetWindowThreadProcessId(HWND, DWORD* dono) { *dono = g_falso.jogo_na_frente ? 42 : 13; return 1; }
 
+// ---------------------------------------------------------------- relógios do processador
+
+#define THREAD_QUERY_INFORMATION 0x40ul
+#define PROCESS_QUERY_LIMITED_INFORMATION 0x1000ul
+inline FILETIME tempo_falso(double ms) {
+    const unsigned long long v = static_cast<unsigned long long>(ms * 10000);
+    return {static_cast<DWORD>(v), static_cast<DWORD>(v >> 32)};
+}
+inline BOOL GetSystemTimes(FILETIME* livre, FILETIME* nucleo, FILETIME* programa) {
+    *livre = *nucleo = tempo_falso(g_falso.livre_ms);  // o do núcleo inclui o livre
+    *programa = tempo_falso(g_falso.total_ms - g_falso.livre_ms);
+    return TRUE;
+}
+inline BOOL tempos_de(const Falso::Quem& q, FILETIME* nasceu, FILETIME* nucleo, FILETIME* programa) {
+    *nasceu = tempo_falso(q.nasceu);
+    *nucleo = tempo_falso(q.ms / 4);
+    *programa = tempo_falso(q.ms - q.ms / 4);
+    return TRUE;
+}
+// O "handle" é um arquivo vazio com o endereço de quem ele abriu, para o CloseHandle daqui servir.
+inline std::map<HANDLE, const Falso::Quem*> g_abertos;
+inline HANDLE abrir_falso(const std::vector<Falso::Quem>& lista, DWORD numero) {
+    for (const Falso::Quem& q : lista) {
+        if (q.numero != numero || q.protegido) continue;
+        const HANDLE h = fopen("/dev/null", "rb");
+        g_abertos[h] = &q;
+        return h;
+    }
+    return nullptr;
+}
+inline HANDLE OpenThread(DWORD, BOOL, DWORD n) { return abrir_falso(g_falso.threads, n); }
+inline HANDLE OpenProcess(DWORD, BOOL, DWORD n) { return abrir_falso(g_falso.programas, n); }
+inline BOOL GetThreadTimes(HANDLE h, FILETIME* nasceu, FILETIME*, FILETIME* nucleo, FILETIME* programa) {
+    return tempos_de(*g_abertos.at(h), nasceu, nucleo, programa);
+}
+inline BOOL GetProcessTimes(HANDLE h, FILETIME* nasceu, FILETIME*, FILETIME* nucleo, FILETIME* programa) {
+    if (h == INVALID_HANDLE_VALUE) return tempos_de({42, L"", g_falso.jogo_ms}, nasceu, nucleo, programa);
+    return tempos_de(*g_abertos.at(h), nasceu, nucleo, programa);
+}
+inline HRESULT WINAPI descricao_falsa(HANDLE h, PWSTR* texto) {
+    *texto = wcsdup(g_abertos.at(h)->nome);
+    return S_OK;
+}
+inline void* LocalFree(void* p) { free(p); return nullptr; }
+
 // ---------------------------------------------------------------- memória
 
 inline BOOL VirtualProtect(void* p, size_t n, DWORD modo, DWORD* antes) {
@@ -178,7 +232,12 @@ inline DWORD GetModuleFileNameA(HMODULE, char* saida, DWORD n) { return snprintf
 inline BOOL GetModuleHandleExW(DWORD, LPCWSTR, HMODULE* m) { *m = MODULO_QUE_DESENHA; return TRUE; }
 inline HMODULE GetModuleHandleW(LPCWSTR nome) {
     if (!nome) return g_falso.exe;
+    if (!wcscmp(nome, L"kernel32.dll")) return reinterpret_cast<HMODULE>(9);
     return g_falso.com_9on12 && !wcscmp(nome, L"d3d9on12.dll") ? reinterpret_cast<HMODULE>(8) : nullptr;
+}
+
+inline FARPROC GetProcAddress(HMODULE, const char* nome) {
+    return !strcmp(nome, "GetThreadDescription") ? reinterpret_cast<FARPROC>(&descricao_falsa) : nullptr;
 }
 
 // ---------------------------------------------------------------- formato dos programas (PE de 32 bits)

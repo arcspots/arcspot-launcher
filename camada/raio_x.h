@@ -64,6 +64,7 @@ public:
     // Zera as somas para começar uma medição, sem perder o quadro que está em andamento.
     void zerar();
     FotoDoQuadro fechar_quadro(double agora_ms, float quadro_ms, float espera_ms);
+    void pular_quadro() { primeiro_ = true; fechar_quadro(0, 0, 0); }  // este não entra nas contas
     std::string relatorio(const std::string& titulo) const;
     uint64_t quadros() const { return quadros_; }
 

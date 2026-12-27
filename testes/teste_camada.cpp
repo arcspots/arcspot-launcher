@@ -13,6 +13,7 @@
 #include "../camada/funcoes_d3d9.h"
 #include "../camada/raio_x.h"
 #include "../camada/reflexo.h"
+#include "../camada/processador.h"
 #include "../camada/sombras.h"
 #include "../camada/versao.h"
 #include "falso/jogo_falso.h"
@@ -316,7 +317,7 @@ TESTE("medicao: 250 quadros de 25 ms viram 40 FPS na tabela, e so o quadrado fic
     j.quadros(1, 21);
     g_falso.teclas[VK_F9] = false;
     j.placa->tela.ajustar(1920, 1080);
-    j.quadros(249, 21);
+    j.quadros(250, 21);  // o primeiro nao conta: nele a camada olha quem usa o processador
     const auto ponto = [&](int x, int y) { return j.placa->tela.px[static_cast<size_t>(y * 1920 + x)]; };
     EXIGE(ponto(16, 60) == 0xFFEF4444 && ponto(29, 73) == 0xFFEF4444 && ponto(15, 60) == 0xFF102030 && ponto(30, 73) == 0xFF102030);
     g_falso.teclas[VK_F9] = true;
@@ -450,6 +451,47 @@ TESTE("menu: segurar a tecla anda rapido, mas nao fica ligando e desligando") {
     EXIGE(j.placa->desenhos == antes && g_na_placa == 0);  // desligou uma vez e ficou
     j.quadros(1);
     j.apertar(VK_F5);
+}
+
+TESTE("medicao: diz quem usou o processador, e quanto a thread que desenha trabalhou") {
+    Jogo& j = jogo();
+    const Falso antes = g_falso;
+    g_falso.threads = {{1, L"de outro programa", 0}, {4000, L"", 500}, {4001, L"dxvk-cs", 100}, {4002, L"parada", 50}, {4003, L"velha", 9000, 1}};
+    g_falso.programas = {{0, L"[System Process]", 0}, {42, L"GTAIV.exe", 0}, {50, L"navegador.exe", 10}, {51, L"navegador.exe", 0},
+                         {52, L"servico.exe", 0}, {60, L"protegido.exe", 0, 0, true}};
+    const double comeco = g_falso.relogio_ms;
+    j.apertar(VK_F9);
+    j.quadros(100, 10);
+    const double durou = g_falso.relogio_ms - comeco;
+    g_falso.total_ms += 4 * durou;  // quatro nucleos, um quarto livre
+    g_falso.livre_ms += durou;
+    g_falso.jogo_ms += 2 * durou;
+    g_falso.threads[0].ms += durou;
+    g_falso.threads[1].ms += 0.95 * durou;
+    g_falso.threads[2].ms += 0.5 * durou;
+    g_falso.threads[4] = {4003, L"nova", 0.2 * durou, 2};  // o Windows deu o mesmo numero a outra
+    g_falso.programas[2].ms += 0.2 * durou;
+    g_falso.programas[3].ms += 0.2 * durou;
+    j.apertar(VK_F9);
+    EXIGE(contem(registro(), "processador: 75% ocupado (jogo 50%, outros programas 25%); a thread que desenha trabalhou 95% do tempo"));
+    const std::string r = ler_arquivo(g_falso.pasta + "/arcspot/processador.txt");
+    EXIGE(contem(r, "num nucleo so.") && contem(r, "<- a que desenha") && !contem(r, "de outro programa") && !contem(r, "GTAIV.exe"));
+    EXIGE(r.find("a que desenha\r\n") < r.find("dxvk-cs") && r.find("dxvk-cs") < r.find("nova") && r.find("nova") < r.find("parada") && !contem(r, "velha"));
+    EXIGE(r.find("navegador.exe") == r.rfind("navegador.exe") && r.find("navegador.exe") < r.find("servico.exe") && !contem(r, "protegido.exe"));
+
+    arc::FotoDoProcessador a, d;  // esperando a metade do tempo, e sem relogio nenhum
+    EXIGE(arc::comparar(a, d).resumo.empty() && arc::comparar(a, d).relatorio.empty());
+    d.quando_ms = 1000;
+    d.total_ms = 4000;
+    d.livre_ms = 2000;
+    d.jogo_ms = 1000;
+    d.thread_do_quadro = 7;
+    d.threads[{7, 0}] = {500, "x"};
+    EXIGE(arc::comparar(a, d).resumo == "processador: 50% ocupado (jogo 25%, outros programas 25%); a thread que desenha trabalhou 50% do tempo");
+    EXIGE(contem(arc::comparar(a, d).relatorio, "No resto ela esperou"));
+    g_falso.threads = antes.threads;
+    g_falso.programas = antes.programas;
+    g_falso.total_ms = g_falso.livre_ms = g_falso.jogo_ms = 0;
 }
 
 TESTE("medicao feita com os efeitos sai marcada, com o custo deles na placa") {
@@ -597,7 +639,7 @@ TESTE("raio-x: conta as chamadas do jogo, e nao as nossas, e mede o tempo dentro
     const std::string linha = ultima_medicao();
     EXIGE(contem(linha, " + Raio-X;") && linha.size() > 13 && linha.substr(linha.size() - 13) == ";400;100;1.00");
     const std::string r = ler_arquivo(pasta() + "raio_x.txt");
-    EXIGE(contem(r, "raio-x do device, DirectX 9, 1920x1080, Carros reais, teste") && contem(r, "22 quadros"));
+    EXIGE(contem(r, "raio-x do device, DirectX 9, 1920x1080, Carros reais, teste") && contem(r, "21 quadros"));
     EXIGE(contem(r, "  chamadas ao device         400\r\n") && contem(r, "  desenhos                   100\r\n"));
     EXIGE(contem(r, "  dentro do DirectX         1.00 ms"));
     EXIGE(contem(r, "DrawIndexedPrimitive                     100.0       1.000        10.00\r\n"));
@@ -617,6 +659,10 @@ TESTE("raio-x: o quadro em que ele liga fica de fora, pois o jogo ja tinha feito
     r.zerar();  // comecar uma medicao nao perde o quadro em andamento
     arc::g_contadores.vezes[57] += 3;
     EXIGE(r.fechar_quadro(g_falso.relogio_ms, 16, 1).chamadas == 3 && r.quadros() == 1);
+    arc::g_contadores.vezes[57] += 9;
+    r.pular_quadro();
+    arc::g_contadores.vezes[57] += 2;
+    EXIGE(r.fechar_quadro(g_falso.relogio_ms, 16, 1).chamadas == 2 && r.quadros() == 2);
 }
 
 TESTE("raio-x: a camada continua sendo a mesma capa para o jogo") {

@@ -15,6 +15,7 @@
 #include "menu.h"
 #include "painel.h"
 #include "placa.h"
+#include "processador.h"
 #include "quadros.h"
 #include "raio_x.h"
 #include "reflexo.h"
@@ -130,6 +131,7 @@ private:
     bool pular_quadro_ = false;      // o quadro gravado levou segundos: não entra nas contas do painel
 
     Medidor medidor_;
+    FotoDoProcessador processador_;  // de quando a medição começou
     double ultimo_ = 0;    // quando o quadro anterior foi entregue
     double custo_ms_ = 0;  // quanto a camada gasta por quadro no processador, suavizado para o painel
     double gasto_ms_ = 0;  // o mesmo, só do último quadro
@@ -158,6 +160,8 @@ void Sessao::ler_teclas(double agora) {
         if (medidor_.gravando()) {
             terminar_medicao(agora);
         } else {
+            processador_ = fotografar_processador();
+            pular_quadro_ = true;  // a foto leva alguns milésimos, que não são do jogo
             medidor_.comecar();
             // Uma coisa por vez, para saber de quem é a diferença. O reflexo continua pulado, se estiver ligado.
             comparando_ = sombras_ ? Comparando::sombras : reflexo_ ? Comparando::reflexo : Comparando::nada;
@@ -331,6 +335,8 @@ void Sessao::terminar_medicao(double agora) {
     reflexo().alternar(false);
     sombras().alternar(false);
     if (q.size() < 2) return avisar("MEDICAO CURTA DEMAIS", agora);
+    const UsoDoProcessador uso = comparar(processador_, fotografar_processador());
+    pular_quadro_ = true;  // gravar os arquivos também leva tempo
     const Resumo r = resumir(q);
     SYSTEMTIME s;
     GetLocalTime(&s);
@@ -357,9 +363,11 @@ void Sessao::terminar_medicao(double agora) {
         opcionais(r.efeitos_ms, r.chamadas, r.desenhos, r.dentro_ms, "%.2f") + "\r\n";
     const bool ok2 = acrescentar_na_tabela(pasta_arcspot() + L"medicoes.csv", kCabecalhoDasMedicoes, linha);
     const bool ok3 = !raio_x_ || salvar_raio_x();  // com o raio-x ligado, o relatório é desta medição
-    registrar(formatar("medicao: %.1f s, %.1f FPS, 1%% low %.1f%s", r.duracao_s, r.fps, r.um_porcento,
-                       ok1 && ok2 && ok3 ? "" : " (ERRO ao gravar)"));
-    if (!(ok1 && ok2 && ok3)) return avisar("ERRO AO SALVAR A MEDICAO", agora);
+    const bool ok4 = uso.relatorio.empty() || gravar(pasta_arcspot() + L"processador.txt", uso.relatorio, false);
+    const bool gravou = ok1 && ok2 && ok3 && ok4;
+    registrar(formatar("medicao: %.1f s, %.1f FPS, 1%% low %.1f%s", r.duracao_s, r.fps, r.um_porcento, gravou ? "" : " (ERRO ao gravar)"));
+    if (!uso.resumo.empty()) registrar(uso.resumo);
+    if (!gravou) return avisar("ERRO AO SALVAR A MEDICAO", agora);
     if (comparando_ == Comparando::nada) return avisar(formatar("SALVO: %.0f FPS  1%% LOW %.0f", r.fps, r.um_porcento), agora);
     const Comparacao c = comparar_blocos(q), fora = comparar_blocos(q, true);
     const bool das_sombras = comparando_ == Comparando::sombras;
@@ -510,6 +518,7 @@ void Sessao::depois_de_apresentar(HRESULT hr, double entrou, double saiu) {
     if (hr == D3DERR_WASSTILLDRAWING) return;  // a placa estava ocupada e o jogo vai tentar de novo
     if (pular_quadro_) {
         pular_quadro_ = false;
+        if (raio_x_) raio_.pular_quadro();
     } else if (ultimo_ != 0) {
         Quadro q{static_cast<float>(saiu - ultimo_), static_cast<float>(saiu - entrou), static_cast<float>(gasto_ms_),
                  efeitos_aplicados_ || escala_aplicada_ ? efeitos_.ultima_ms_na_placa() : -1, efeitos_aplicados_};

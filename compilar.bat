@@ -33,7 +33,7 @@ rem Um por um, de proposito: um arquivo esquecido de uma versao velha nao entra.
 set "FONTES=camada\entrada.cpp camada\direct3d.cpp camada\capa.cpp camada\quadro.cpp"
 set "FONTES=%FONTES% camada\efeitos.cpp camada\placa.cpp camada\arquivos.cpp camada\queda.cpp"
 set "FONTES=%FONTES% camada\raio_x.cpp camada\linha_do_tempo.cpp camada\escala.cpp camada\diagnostico.cpp"
-set "FONTES=%FONTES% camada\captura.cpp camada\reflexo.cpp camada\sombras.cpp"
+set "FONTES=%FONTES% camada\captura.cpp camada\reflexo.cpp camada\sombras.cpp camada\processador.cpp"
 if exist pronto\z_arcspot.asi del pronto\z_arcspot.asi
 cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Ibuild /LD %FONTES% /Fobuild\ /Fepronto\z_arcspot.asi /link /IMPLIB:build\arcspot.lib user32.lib
 if errorlevel 1 goto erro

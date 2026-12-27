@@ -221,7 +221,7 @@ static class TesteLauncher
             File.AppendAllText(g + "/arcspot/medicoes.csv", "linha quebrada;1\r\n2026-12-17 02:41;sem mods;Vulkan;1920x1080;60.2;3100;51.5;38.9;19.42;2.10\r\n");
             var m = j.Medicoes();
             // as 10 da camada e a linha da versao antiga, que continua sendo lida
-            Exige(gravadas == 11 && m.Count == 12 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[10].UmPorcento == 40.0, "medicoes");
+            Exige(gravadas == 12 && m.Count == 13 && m[0].Api == "Vulkan" && m[0].Fps == 51.5 && m[11].UmPorcento == 40.0, "medicoes");
             Exige(m[11].Fps == 35.1 && m[11].Data == "2026-12-17 13:37", "linha da versao antiga");
             Exige(m[9].Mods == "Carros reais, teste + Efeitos" && m[8].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
             Exige(m[7].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");

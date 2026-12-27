@@ -75,10 +75,12 @@ Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms
 Repetido no PC do jogo, sem a lógica dele, o quadro ainda ocupa a placa por 17,2 ms. Então os dois lados estão perto do limite, e o que só aliviar o processador não basta: cada passo precisa tirar trabalho dos dois. Pular desenhos faz isso. A ordem é:
 
 1. **Não desenhar o reflexo quando nada o mostra.** Entrou na 1.2.0, desligado de fábrica; falta medir no jogo. O mapa de 640x256 é lido por um shader só, o da água. No quadro da rua, a água é desenhada 241 vezes e nenhum ponto dela aparece. Num quadro de frente para o mar, a placa conta 236 mil pontos. É essa conta que a camada usa: 30 quadros seguidos com zero, e os desenhos do mapa são pulados. Os dois quadros, repetidos com a camada no meio, deram a mesma imagem.
-2. **Cortar das sombras o que fica fora do mapa.** Nos dois quadros estudados, 64% (rua) e 50% (carro e mar) dos desenhos de sombra não pintam nenhum ponto, e sem eles a imagem só muda no arredondamento. Uma caixa em volta de cada malha, projetada com as matrizes do próprio desenho, reconhece antes de desenhar 1.158 dos 3.103 desenhos da rua e 257 dos 1.092 do outro quadro, sem errar nenhum. Cortar também o que é menor que um ponto acrescentaria só 70 e 36. Entrou na 1.3.0, desligado de fábrica: com uma folga de dois pontos na borda, pula 1.127 e 206. Um terceiro quadro, numa rua mais cheia (9.505 desenhos, 6.107 deles de sombra), mostrou que ali muitos objetos cabem entre dois pontos do mapa. A 1.3.1 pula esses também: 1.220, 251 e 1.510 desenhos nos três quadros, com a mesma imagem. Falta medir o ganho no jogo.
+2. **Cortar das sombras o que fica fora do mapa.** Nos dois quadros estudados, 64% (rua) e 50% (carro e mar) dos desenhos de sombra não pintam nenhum ponto, e sem eles a imagem só muda no arredondamento. Uma caixa em volta de cada malha, projetada com as matrizes do próprio desenho, reconhece antes de desenhar 1.158 dos 3.103 desenhos da rua e 257 dos 1.092 do outro quadro, sem errar nenhum. Cortar também o que é menor que um ponto acrescentaria só 70 e 36. Entrou na 1.3.0, desligado de fábrica: com uma folga de dois pontos na borda, pula 1.127 e 206. Um terceiro quadro, numa rua mais cheia (9.505 desenhos, 6.107 deles de sombra), mostrou que ali muitos objetos cabem entre dois pontos do mapa. A 1.3.1 pula esses também: 1.220, 251 e 1.510 desenhos nos três quadros, com a mesma imagem. Medido no jogo, a 33 FPS e sem espera pela placa: 29,28 ms pulando e 29,17 ms desenhando tudo, mais rápido em 15 de 32 trocas. Não há ganho. Só a conta das caixas de 6.107 desenhos levou uns 0,6 ms aqui, perto do que se economiza. Pela regra do fim desta seção, fica desligado de fábrica.
 3. **O mesmo para as sombras distantes:** atualizar em quadros alternados.
 
 Isso muda um pouco a imagem, então cada passo vira uma opção que se desliga, com a diferença medida ponto a ponto no quadro repetido.
+
+Aquela medição também muda a ordem do trabalho. O quadro da rua inteiro, repetido no mesmo PC sem o jogo, usa 2,5 ms de processador na thread que desenha; no jogo, um quadro ali leva 29 ms. A maior parte desse tempo não parece ser dos desenhos (são lugares diferentes, então é uma estimativa). A 1.5.0 mede quem usa o processador, para saber se é a thread que desenha, outra thread do jogo ou outro programa.
 
 **Pronta quando:** o tempo do processador cai no quadro repetido e numa medição dentro do jogo, e a diferença na imagem não se nota jogando. O que não der ganho mensurável não entra.
 
@@ -89,6 +91,8 @@ Isso muda um pouco a imagem, então cada passo vira uma opção que se desliga, 
 3. **Estados, texturas e alvos**: as combinações que o GTA IV usa, tiradas dos quadros gravados, e não todas que existem.
 4. **Várias threads** gravando comandos, que é o que o Direct3D 9 não deixa fazer.
 5. **Dentro do jogo**, atrás de uma opção, com o caminho atual como reserva.
+
+Aquela medição também muda a ordem do trabalho. O quadro da rua inteiro, repetido no mesmo PC sem o jogo, usa 2,5 ms de processador na thread que desenha; no jogo, um quadro ali leva 29 ms. A maior parte desse tempo não parece ser dos desenhos (são lugares diferentes, então é uma estimativa). A 1.5.0 mede quem usa o processador, para saber se é a thread que desenha, outra thread do jogo ou outro programa.
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 

@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.5.0
+
+- O F9 também diz quem usou o processador durante a medição: quanto o jogo e os outros programas ocuparam, quanto a thread que desenha trabalhou e quais outras threads do jogo pesam. O resumo vai para o `camada.log`, e a lista inteira para o `processador.txt`.
+- Medido no jogo, a 33 FPS e com a placa de vídeo folgada: o **PULAR SOMBRAS** não muda o FPS. Ele continua no menu, desligado de fábrica.
+
 ## 1.4.0
 
 - Botão **Analisar quadro** no launcher. Ele abre uma página com o que o quadro gravado tem dentro: quantos desenhos e triângulos vão para cada imagem, o que cada etapa lê e quem usa o resultado dela. Quem faz a conta é o analisador em Rust, da pasta `analisador`, que agora vem pronto no zip.
