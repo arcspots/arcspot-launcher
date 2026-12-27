@@ -453,7 +453,7 @@ struct Placa : IDirect3DDevice9Ex {
     HRESULT SetDepthStencilSurface(IDirect3DSurface9* s) override { return mudar(ajuste.profundidade, s); }
     HRESULT GetDepthStencilSurface(IDirect3DSurface9** s) override { return emprestar(ajuste.profundidade, s); }
     HRESULT SetViewport(const D3DVIEWPORT9* v) override { return mudar(ajuste.vista, v->X); }
-    HRESULT GetViewport(D3DVIEWPORT9* v) override { v->X = ajuste.vista; return D3D_OK; }
+    HRESULT GetViewport(D3DVIEWPORT9* v) override { *v = {ajuste.vista, 0, 1024, 1024, 0, 1}; return D3D_OK; }
     HRESULT SetScissorRect(const RECT* r) override { return mudar(ajuste.recorte, r->left); }
     HRESULT GetScissorRect(RECT* r) override { r->left = ajuste.recorte; return D3D_OK; }
     HRESULT SetRenderState(D3DRENDERSTATETYPE q, DWORD v) override { return mudar(ajuste.estados[q], v); }

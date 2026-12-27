@@ -87,7 +87,7 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.3.0**.
+Current version: **1.3.1**.
 
 | | |
 |---|---|
@@ -95,8 +95,8 @@ Current version: **1.3.0**.
 | Frame capture and replay (1.0.2) | Confirmed in the game: a street frame (6,706 draws, 41,112 calls) replayed outside it on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
-| Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. Not yet measured in the game |
-| Skipping shadow draws that miss the map (1.3.0) | The same two frames, replayed through the layer: images equal up to rounding, with 1,127 of 3,103 and 206 of 1,092 shadow draws skipped. Not yet measured in the game |
+| Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
+| Skipping shadow draws that paint nothing (1.3.1) | Three captured frames, replayed through the layer: images equal up to rounding, with 1,220 of 3,103, 251 of 1,092 and 1,510 of 6,107 shadow draws skipped. Not yet measured in the game |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
 ## Build and run

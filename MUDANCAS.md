@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.3.1
+
+- **PULAR SOMBRAS** também pula os objetos que caem dentro do mapa mas são pequenos demais para pintar um ponto dele. A imagem continua a mesma.
+
 ## 1.3.0
 
 - **PULAR SOMBRAS**, no fim do menu do jogo. Muitos objetos são desenhados nos mapas de sombra sem pintar nenhum ponto, porque caem inteiros para fora deles. A camada descobre isso antes de desenhar, com uma caixa em volta de cada malha, e pula esses desenhos. Vem desligado.

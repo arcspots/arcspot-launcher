@@ -1,9 +1,10 @@
-// Pular os desenhos de sombra que caem inteiros fora do mapa. O GTA IV manda para os mapas de sombra
+// Pular os desenhos de sombra que não pintam nenhum ponto do mapa. O GTA IV manda para os mapas de sombra
 // muitos objetos que não chegam a pintar nem um ponto deles, e cada um custa tempo do processador.
 //
 // Como sabemos antes de desenhar: cada malha tem uma caixa em volta dela, lida do buffer de vértices
 // uma vez só. Com as matrizes que o próprio jogo ajustou para o desenho, a caixa diz onde a malha cai.
-// Se a caixa inteira está para fora de um lado do mapa, a placa não pintaria nada.
+// Se a caixa inteira está para fora de um lado do mapa, a placa não pintaria nada. E nem se ela cabe
+// entre um ponto e o vizinho: a placa só pinta um ponto quando o objeto passa pelo centro dele.
 //
 // Só vale para o shader de vértices que faz exatamente essa conta: a camada executa o código dele com
 // números sorteados e confere. Bonecos, folhagem e o que mais for diferente são sempre desenhados.
@@ -28,9 +29,14 @@ struct Caixa {
 };
 constexpr size_t kFloatsPorMatriz = 16;  // quatro ajustes do shader, de quatro números
 
-// Verdadeiro se nada dentro da caixa pode cair no alvo. `mundo` são os ajustes c0 a c3, e `vista`, c60 a c63.
-// O alvo vai de -1 a 1; `borda` é um pouco mais que 1, pela folga.
-bool fora_do_mapa(const Caixa& c, const float* mundo, const float* vista, float borda);
+// A parte do alvo onde a placa desenha, em pontos.
+struct Janela {
+    float inicio[2], tamanho[2];
+    bool por_centro;  // um ponto só é pintado pelo centro; não vale com várias amostras por ponto
+};
+
+// Verdadeiro se nada dentro da caixa pode pintar um ponto. `mundo` são os ajustes c0 a c3, e `vista`, c60 a c63.
+bool nao_pinta(const Caixa& c, const float* mundo, const float* vista, const Janela& j);
 
 // Verdadeiro se o código é o de um shader que leva o vértice ao alvo só com essas duas matrizes.
 bool so_duas_matrizes(const uint32_t* codigo, size_t palavras);
@@ -63,6 +69,7 @@ public:
     void formato(IDirect3DVertexDeclaration9* f);
     void vertices(IDirect3DVertexBuffer9* b, UINT inicio, UINT passo);
     void constantes(UINT primeira, const float* v, UINT quantas);
+    void janela(const D3DVIEWPORT9& v);
     void frequencia(UINT f) { frequencia_ = f; }
     void perder_de_vista() { no_mapa_ = false; }           // até o próximo alvo
     // Antes de cada desenho com índices. Verdadeiro: não desenhe.
@@ -96,7 +103,7 @@ private:
     uint32_t quadro_ = 0;
     uint64_t area_ = 0;            // da tela, em pontos
     bool no_mapa_ = false;
-    float borda_ = 1;
+    Janela janela_ = {};
     bool viu_mapa_ = false, havia_mapa_ = false;  // neste quadro e no último inteiro
     uint32_t pulados_ = 0, pulados_antes_ = 0, total_ = 0, leituras_ = 0;
     bool avisou_que_pulou_ = false, avisou_da_malha_ = false, desistiu_ = false;

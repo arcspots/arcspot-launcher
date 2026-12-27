@@ -19,11 +19,12 @@ std::atomic<void**> g_embaixo_das_sombras{nullptr};
 namespace {
 
 constexpr UINT kMundo = 0, kVista = 60;  // o primeiro ajuste de cada matriz, nos shaders do GTA IV
-constexpr float kFolga = 2;              // em pontos do mapa: cobre o meio ponto do Direct3D 9 e o arredondamento
+constexpr float kFolga = 2;              // em pontos, na borda do mapa
+constexpr float kFolgaDoCentro = 1 / 32.f;  // a placa arredonda as posições para 1/256 de ponto
 
 }  // namespace
 
-bool fora_do_mapa(const Caixa& c, const float* mundo, const float* vista, float borda) {
+bool nao_pinta(const Caixa& c, const float* mundo, const float* vista, const Janela& j) {
     for (int eixo = 0; eixo < 2; ++eixo) {
         const auto levar = [&](const float* m) { return m[0] * vista[eixo] + m[1] * vista[4 + eixo] + m[2] * vista[8 + eixo]; };
         float meio = levar(mundo + 12) + vista[12 + eixo], metade = 0;
@@ -33,7 +34,13 @@ bool fora_do_mapa(const Caixa& c, const float* mundo, const float* vista, float 
             metade += std::fabs(a) * c.metade[i];
         }
         // Escrito assim, um número inválido dá falso, e o objeto é desenhado.
+        const float meia_janela = j.tamanho[eixo] / 2, borda = 1 + kFolga / meia_janela;
         if (meio - metade > borda || meio + metade < -borda) return true;
+        // No Direct3D 9 o centro de cada ponto é um número inteiro. Sem nenhum inteiro no caminho, nada é pintado.
+        const float raio = metade * meia_janela + kFolgaDoCentro;
+        if (!j.por_centro || !(raio < 0.5f)) continue;
+        const float onde = j.inicio[eixo] + (1 + (eixo ? -meio : meio)) * meia_janela;
+        if (std::floor(onde + raio) < std::ceil(onde - raio)) return true;
     }
     return false;
 }
@@ -247,7 +254,7 @@ void Sombras::fim_do_quadro() {
     const bool lendo = leituras_ >= kLeiturasPorQuadro;  // ainda faltam malhas: o número vai subir
     pulados_ = leituras_ = 0;
     if (pulados_antes_ && !avisou_que_pulou_ && !lendo) {
-        registrar(formatar("sombras: pulando %u desenhos fora dos mapas", pulados_antes_));
+        registrar(formatar("sombras: pulando %u desenhos que nao pintam nada", pulados_antes_));
         avisou_que_pulou_ = true;
     }
 }
@@ -260,9 +267,14 @@ void Sombras::alvo(IDirect3DDevice9* d, IDirect3DSurface9* s) {
     if (pausado_ || desistiu_ || !s || FAILED(s->GetDesc(&desc)) || desc.Format != D3DFMT_R32F) return;
     if (desc.Width < kMenorLado || desc.Height < kMenorLado || uint64_t{desc.Width} * desc.Height >= area_) return;
     viu_mapa_ = true;
-    borda_ = 1 + kFolga * 2 / static_cast<float>(std::min(desc.Width, desc.Height));
     // Medindo com o F9: nos blocos com tudo desenhado, nem a conta é feita.
     if (alternando_ && quadro_ / kQuadrosDoBloco % 2) return;
+    DWORD preenchimento = 0;
+    janela_.por_centro = desc.MultiSampleType == D3DMULTISAMPLE_NONE && SUCCEEDED(d->GetRenderState(D3DRS_FILLMODE, &preenchimento)) &&
+                         preenchimento == D3DFILL_SOLID;
+    D3DVIEWPORT9 v = {};
+    if (FAILED(d->GetViewport(&v))) return;
+    janela(v);
     shader_ = formato_ = nullptr;  // fora do mapa ninguém os vigiou
     // Tudo que já estava ajustado. Daqui até o próximo alvo, o que o jogo muda passa por nós.
     if (FAILED(d->GetVertexShaderConstantF(kMundo, mundo_, 4)) || FAILED(d->GetVertexShaderConstantF(kVista, vista_, 4))) return;
@@ -321,6 +333,13 @@ void Sombras::vertices(IDirect3DVertexBuffer9* b, UINT inicio, UINT passo) {
     vertices_ = b;
     inicio_ = inicio;
     passo_ = passo;
+}
+
+void Sombras::janela(const D3DVIEWPORT9& v) {
+    janela_.inicio[0] = static_cast<float>(v.X);
+    janela_.inicio[1] = static_cast<float>(v.Y);
+    janela_.tamanho[0] = static_cast<float>(std::max<DWORD>(v.Width, 1));
+    janela_.tamanho[1] = static_cast<float>(std::max<DWORD>(v.Height, 1));
 }
 
 void Sombras::constantes(UINT primeira, const float* v, UINT quantas) {
@@ -429,7 +448,7 @@ bool Sombras::desenho(IDirect3DDevice9* d, D3DPRIMITIVETYPE tipo, INT base, UINT
     const int64_t primeiro = int64_t{base} + menor;
     if (primeiro < 0) return false;
     const Malha* m = malha(inicio_ + static_cast<uint64_t>(primeiro) * passo_ + static_cast<uint64_t>(posicao_), quantos);
-    if (!m || !fora_do_mapa(m->caixa, mundo_, vista_, borda_)) return false;
+    if (!m || !nao_pinta(m->caixa, mundo_, vista_, janela_)) return false;
     if (total_ % kConferirACada == 0 && !bate_com_a_placa(d)) {
         registrar("sombras: os ajustes da placa nao sao os que o jogo pediu; parando de pular");
         desistiu_ = true;
@@ -489,6 +508,15 @@ HRESULT STDMETHODCALLTYPE s_SetVertexShaderConstantF(Capa* eu, UINT de, const fl
     if (nesta_thread() && sombras().no_mapa() && SUCCEEDED(hr)) sombras().constantes(de, v, n);
     return hr;
 }
+HRESULT STDMETHODCALLTYPE s_SetViewport(Capa* eu, const D3DVIEWPORT9* v) {
+    const HRESULT hr = seguir<POSICAO(SetViewport), const D3DVIEWPORT9*>(eu, v);
+    if (nesta_thread() && sombras().no_mapa()) SUCCEEDED(hr) && v ? sombras().janela(*v) : sombras().perder_de_vista();
+    return hr;
+}
+HRESULT STDMETHODCALLTYPE s_SetRenderState(Capa* eu, D3DRENDERSTATETYPE qual, DWORD valor) {
+    if (qual == D3DRS_FILLMODE && nesta_thread()) sombras().perder_de_vista();
+    return seguir<POSICAO(SetRenderState), D3DRENDERSTATETYPE, DWORD>(eu, qual, valor);
+}
 HRESULT STDMETHODCALLTYPE s_BeginStateBlock(Capa* eu) {  // o que vier depois é anotado num bloco, e não ajustado
     if (nesta_thread()) sombras().perder_de_vista();
     return seguir<POSICAO(BeginStateBlock)>(eu);
@@ -531,7 +559,8 @@ const std::vector<Nossa>& funcoes_das_sombras() {
 #define NOSSA(nome) {POSICAO(nome), reinterpret_cast<void*>(&s_##nome)}
     static const std::vector<Nossa> lista = {
         NOSSA(SetRenderTarget), NOSSA(SetVertexShader), NOSSA(SetVertexDeclaration), NOSSA(SetFVF), NOSSA(SetStreamSource),
-        NOSSA(SetStreamSourceFreq), NOSSA(SetVertexShaderConstantF), NOSSA(BeginStateBlock), NOSSA(DrawIndexedPrimitive),
+        NOSSA(SetStreamSourceFreq), NOSSA(SetVertexShaderConstantF), NOSSA(SetViewport), NOSSA(SetRenderState),
+        NOSSA(BeginStateBlock), NOSSA(DrawIndexedPrimitive),
         NOSSA(DrawPrimitiveUP), NOSSA(DrawIndexedPrimitiveUP), NOSSA(CreateVertexBuffer), NOSSA(CreateVertexShader),
         NOSSA(CreateVertexDeclaration),
     };

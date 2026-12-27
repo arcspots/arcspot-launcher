@@ -1072,6 +1072,7 @@ TESTE("sombras: a caixa so esta fora quando nenhum canto dela pode cair no mapa"
         semente = semente * 1664525u + 1013904223u;
         return (static_cast<float>(semente >> 8) / (1 << 23) - 1) * ate;
     };
+    const arc::Janela j = {{0, 0}, {256, 256}, false};
     int fora = 0, dentro = 0;
     for (int vez = 0; vez < 20000; ++vez) {
         arc::Caixa c;
@@ -1091,7 +1092,7 @@ TESTE("sombras: a caixa so esta fora quando nenhum canto dela pode cair no mapa"
             }
         }
         const float longe = std::max({menor[0], menor[1], -maior[0], -maior[1]});  // mais que 1: fora por algum lado
-        const bool disse = arc::fora_do_mapa(c, m, v, 1.02f);
+        const bool disse = arc::nao_pinta(c, m, v, j);
         if (longe > 1.05f) {
             ++fora;
             EXIGE(disse);
@@ -1102,7 +1103,20 @@ TESTE("sombras: a caixa so esta fora quando nenhum canto dela pode cair no mapa"
     }
     EXIGE(fora > 2000 && dentro > 2000);
     const float nada = std::nanf(""), m[16] = {nada}, v[16] = {nada};
-    EXIGE(!arc::fora_do_mapa({{9, 9, 9}, {1, 1, 1}}, m, v, 1.02f));  // numero invalido: desenha
+    EXIGE(!arc::nao_pinta({{9, 9, 9}, {1, 1, 1}}, m, v, j));  // numero invalido: desenha
+}
+
+TESTE("sombras: um objeto que cabe entre dois centros nao pinta nada; se encosta num centro, e desenhado") {
+    const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // Um objeto de 0,4 ponto, com o meio em (x, y) pontos de um mapa de 256 que comeca em (8, 8).
+    const auto pula = [&](float x, float y, bool por_centro = true, float metade = 0.2f) {
+        const arc::Janela j = {{8, 8}, {256, 256}, por_centro};
+        return arc::nao_pinta({{(x - 8) / 128 - 1, 1 - (y - 8) / 128, 0}, {metade / 128, metade / 128, 1}}, m, m, j);
+    };
+    EXIGE(pula(100.5f, 100.5f) && pula(100.5f, 100) && pula(100, 100.5f));  // basta caber num dos lados
+    EXIGE(!pula(100, 100) && !pula(100.1f, 99.9f) && !pula(100.19f, 100));
+    EXIGE(!pula(100.5f, 100.5f, false));                                    // varias amostras por ponto
+    EXIGE(!pula(100.5f, 100.5f, true, 0.49f) && !pula(100.5f, 100.5f, true, 3));
 }
 
 constexpr auto kTriangulos = D3DPT_TRIANGLELIST;
@@ -1134,6 +1148,7 @@ struct CenaDeSombra {
         IDirect3DDevice9* d = j.device;
         const int antes = j.placa->do_jogo["DrawIndexedPrimitive"];
         const Ajuste guardado = j.placa->ajuste;
+        j.placa->ajuste.estados[D3DRS_FILLMODE] = D3DFILL_SOLID;
         matriz(d, 60);
         d->SetRenderTarget(0, &j.placa->sombra);
         d->SetVertexShader(&simples);
@@ -1168,9 +1183,15 @@ TESTE("sombras: pula so o que cai fora, e so com a opcao ligada") {
     escolher_sombras(c.j);
     EXIGE(g_falso.ini[L"sombras/pular"] == L"1" && arc::sombras().estado() == arc::Sombras::Estado::procurando);
     EXIGE(c.quadro() == 3 && c.quadro() == 3 && arc::sombras().pulados() == 4 && arc::sombras().estado() == arc::Sombras::Estado::ligado);
-    EXIGE(contem(registro(), "sombras: pulando 4 desenhos fora dos mapas"));
+    EXIGE(contem(registro(), "sombras: pulando 4 desenhos que nao pintam nada"));
     for (const MalhaDoJogo& m : c.malhas) EXIGE(m.leituras == 1);  // cada malha e lida uma vez
     EXIGE(c.quadro(-5) == 4);   // o mundo anda: agora sao as outras que caem fora
+    c.no_meio = [](CenaDeSombra& x) {  // numa janela de um ponto so, as que estao no mapa cabem entre dois centros
+        const D3DVIEWPORT9 v = {0, 0, 1, 1, 0, 1};
+        x.j.device->SetViewport(&v);
+    };
+    EXIGE(c.quadro() < 3);
+    c.no_meio = nullptr;
     EXIGE(c.quadro(-9) == 0 && c.quadro(0.6f) == 3 && c.quadro(1.2f) == 0);
 }
 
@@ -1187,6 +1208,7 @@ TESTE("sombras: na duvida, desenha") {
     EXIGE(com([](CenaDeSombra& x) { x.j.device->SetVertexShader(&x.boneco); }) == 5);
     EXIGE(com([](CenaDeSombra& x) { x.j.device->SetStreamSourceFreq(0, 0x40000002); }) == 5);
     EXIGE(com([](CenaDeSombra& x) { x.j.device->SetFVF(2); }) == 5);
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID); }) == 5);
     EXIGE(com([](CenaDeSombra& x) { x.j.device->BeginStateBlock(); }) == 5);
     EXIGE(com([](CenaDeSombra& x) { x.j.device->SetStreamSource(0, &x.malhas[0], 48, 16); }) == 5);  // passaria do fim
     EXIGE(com([](CenaDeSombra& x) { CenaDeSombra::matriz(x.j.device, 60, -5); }) == 5);              // a vista anda
