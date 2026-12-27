@@ -41,6 +41,10 @@ Vêm desligados. Mexer em qualquer um deles liga todos, e a primeira linha do me
 
 Com tudo em zero, a imagem é exatamente a do jogo.
 
+| Sem efeitos | Com efeitos (70, 55, 15 e 5) |
+|---|---|
+| ![Uma rua do GTA IV sem os efeitos](imagens/sem-efeitos.jpg) | ![A mesma rua com os efeitos, mais clara e nítida](imagens/com-efeitos.jpg) |
+
 ## Escala de resolução
 
 O jogo desenha numa resolução menor, e a camada amplia a imagem para o tamanho do monitor. A placa de vídeo trabalha menos nas etapas de tela cheia, que são as mais pesadas dela no GTA IV.
