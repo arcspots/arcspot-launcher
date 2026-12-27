@@ -1,6 +1,8 @@
 // A camada inteira, do jeito que o jogo usa: entra no programa, cria a placa e entrega quadros.
 // O jogo, o Windows e a placa são de mentira (pasta falso).
 #include <algorithm>
+#include <cmath>
+#include <deque>
 #include <filesystem>
 #include <set>
 
@@ -11,6 +13,7 @@
 #include "../camada/funcoes_d3d9.h"
 #include "../camada/raio_x.h"
 #include "../camada/reflexo.h"
+#include "../camada/sombras.h"
 #include "../camada/versao.h"
 #include "falso/jogo_falso.h"
 
@@ -291,7 +294,7 @@ TESTE("painel: o que muda aparece na hora, e so fica folha do que esta na tela")
     j.apertar(VK_F6);  // a linha marcada desce: o menu muda
     j.quadros(5);
     EXIGE(j.placa->tela.px != antes);
-    j.apertar(VK_F6, 8);  // volta para a primeira linha
+    j.apertar(VK_F6, 9);  // volta para a primeira linha
     j.apertar(VK_F7);
     j.quadros(5);
     EXIGE(g_folhas < com_menu && g_folhas > 0);
@@ -439,7 +442,7 @@ TESTE("menu: segurar a tecla anda rapido, mas nao fica ligando e desligando") {
     g_falso.teclas[VK_F5] = false;
     j.quadros(1);
     EXIGE(j.placa->ultimos_ajustes[1] > 0.5f);
-    j.apertar(VK_F6, 7);  // volta para a linha que liga e desliga, passando pelas outras
+    j.apertar(VK_F6, 8);  // volta para a linha que liga e desliga, passando pelas outras
     const int antes = j.placa->desenhos;
     g_falso.teclas[VK_F5] = true;
     j.quadros(100);
@@ -664,7 +667,7 @@ TESTE("raio-x: desliga pelo menu, volta a tabela de sempre e grava o relatorio")
     const uint32_t antes = todas_as_vezes();
     j.quadros(10);
     EXIGE(todas_as_vezes() == antes);
-    j.apertar(VK_F6, 4);  // volta para a linha dos efeitos
+    j.apertar(VK_F6, 5);  // volta para a linha dos efeitos
     j.apertar(VK_F7);
     j.desenhos = j.ajustes = 0;
     j.placa->custo_do_desenho_ms = 0;
@@ -686,7 +689,7 @@ TESTE("raio-x: conta as chamadas que vem de outras threads do jogo") {
     // 10 chamadas em 11 quadros (o do F5 que desliga também conta).
     EXIGE(contem(r, "11 quadros") && contem(r, "  de outras threads          0.9 chamadas") && contem(r, "  espera no Present         4.00 ms"));
     EXIGE(contem(r, "CreateVertexBuffer                         0.9"));
-    j.apertar(VK_F6, 4);
+    j.apertar(VK_F6, 5);
     j.apertar(VK_F7);
 }
 
@@ -706,7 +709,7 @@ void gravar_linha(Jogo& j, double ms = 16) {
         }
         j.quadros(1, ms);
     }
-    j.apertar(VK_F6, 3);
+    j.apertar(VK_F6, 4);
     j.apertar(VK_F7);
 }
 
@@ -737,7 +740,7 @@ TESTE("linha do tempo: trocar a resolucao no meio cancela, solta tudo da placa e
     j.reset(1920, 1080);  // falharia se sobrasse alguma consulta nossa
     EXIGE(contem(registro(), "linha do tempo cancelada") && capa_de(j.device)->tabela == capa_de(j.device)->base);
     j.quadros(5);
-    j.apertar(VK_F6, 3);
+    j.apertar(VK_F6, 4);
     j.apertar(VK_F7);
     EXIGE(!contem(registro(), "linha do tempo salva"));
 }
@@ -785,7 +788,7 @@ void pedir_quadro(Jogo& j) {
 void fechar_menu(Jogo& j) {
     g_falso.teclas[VK_F5] = false;
     j.quadros(1);
-    j.apertar(VK_F6, 2);
+    j.apertar(VK_F6, 3);
     j.apertar(VK_F7);
 }
 
@@ -883,11 +886,11 @@ double chegaram(Jogo& j, int n) {
     j.quadros(n);
     return static_cast<double>(j.placa->do_jogo["DrawIndexedPrimitive"] - antes) / n;
 }
-void escolher_reflexo(Jogo& j) {  // abre o menu, vai até a última linha, aperta F5 e fecha
+void escolher_reflexo(Jogo& j) {  // abre o menu, vai até a linha dele, aperta F5 e fecha
     j.apertar(VK_F7);
     j.apertar(VK_F6, 8);
     j.apertar(VK_F5);
-    j.apertar(VK_F6);
+    j.apertar(VK_F6, 2);
     j.apertar(VK_F7);
 }
 
@@ -971,7 +974,7 @@ TESTE("reflexo: com o raio-x e com um quadro gravado no meio") {
     const uint32_t antes = vezes("DrawIndexedPrimitive");
     EXIGE(chegaram(j, 10) == 7 && vezes("DrawIndexedPrimitive") - antes == 70);  // conta o que foi para a placa
     j.apertar(VK_F5);
-    j.apertar(VK_F6, 4);
+    j.apertar(VK_F6, 5);
     j.apertar(VK_F7);
     EXIGE(chegaram(j, 10) == 7);
     pedir_quadro(j);
@@ -1008,6 +1011,249 @@ TESTE("reflexo: o F9 alterna com e sem ele e diz a diferenca, e desligar devolve
     j.device->SetPixelShader(&j.placa->ps);
     j.device->SetRenderTarget(1, &j.placa->outro_alvo);
     j.reset(1920, 1080);  // nada nosso ficou na placa
+}
+
+// ---------------------------------------------------------------- pular as sombras fora do mapa
+
+// Um pedaço de shader de vértices, escrito à mão: cada instrução leva um registrador e lê até três.
+namespace vs {
+enum : uint32_t { kR = 0x80000000, kV = 0x90000000, kC = 0xA0000000, kO = 0xE0000000, kFim = 0xFFFF };
+constexpr uint32_t igual(uint32_t r) { return r | 0xE40000; }
+constexpr uint32_t so(uint32_t r, uint32_t k) { return r | (k * 0x55) << 16; }
+constexpr uint32_t em(uint32_t r, uint32_t quais) { return r | quais << 16; }
+uint32_t bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
+
+// Leva v0 pelo mundo (c0 a c3) e pela vista (c60 a c63), de um jeito diferente do jogo. `multiplica` é a operação
+// da última conta, para fazer um shader errado.
+std::vector<uint32_t> simples(uint32_t vista = 60, uint32_t ultima = 0x03000002) {
+    return {0xFFFE0300,
+            0x0200001F, 0x80000000, em(kV, 0xF),                                      // dcl_position v0
+            0x0200001F, 0x80000000, em(kO, 0xF),                                      // dcl_position o0
+            0x05000051, em(kC | 9, 0xF), bits(1), bits(0), bits(0), bits(0),          // def c9, 1, 0, 0, 0
+            0x04000004, em(kR, 7), so(kV, 0), igual(kC), igual(kC | 3),               // mad r0.xyz, v0.x, c0, c3
+            0x04000004, em(kR, 7), so(kV, 1), igual(kC | 1), igual(kR),
+            0x04000004, em(kR, 7), so(kV, 2), igual(kC | 2), igual(kR),
+            0x03000005, em(kR | 1, 0xF), so(kR, 0), igual(kC | vista),                // mul r1, r0.x, c60
+            0x04000004, em(kR | 1, 0xF), so(kR, 1), igual(kC | (vista + 1)), igual(kR | 1),
+            0x04000004, em(kR | 1, 0xF), so(kR, 2), igual(kC | (vista + 2)), igual(kR | 1),
+            ultima, em(kR | 1, 0xF), igual(kR | 1), igual(kC | (vista + 3)),
+            0x02000001, em(kO, 7), igual(kR | 1),                                     // mov o0.xyz, r1
+            0x02000001, em(kO, 8), so(kC | 9, 0),                                     // mov o0.w, c9.x
+            kFim};
+}
+bool serve(const std::vector<uint32_t>& c) { return arc::so_duas_matrizes(c.data(), c.size()); }
+}  // namespace vs
+
+TESTE("sombras: so reconhece o shader que faz exatamente a conta das duas matrizes") {
+    EXIGE(vs::serve(vs::simples()));
+    EXIGE(!vs::serve(vs::simples(64)));              // outra matriz
+    EXIGE(!vs::serve(vs::simples(60, 0x03000005)));  // multiplica no lugar de somar
+    std::vector<uint32_t> c = vs::simples();
+    c.pop_back();
+    EXIGE(!vs::serve(c) && !vs::serve({}) && !vs::serve({0xFFFE0300, vs::kFim}));  // sem fim, vazio e sem nada
+    c = vs::simples();
+    c[0] = 0xFFFE0200;
+    EXIGE(!vs::serve(c));  // outro modelo
+    c = vs::simples();
+    c.insert(c.end() - 1, {0x02000001, vs::em(vs::kO, 8), vs::so(vs::kR | 1, 3)});  // termina com perspectiva
+    EXIGE(!vs::serve(c));
+    c = vs::simples();
+    c.insert(c.end() - 1, {0x0300005F, vs::em(vs::kR, 0xF), vs::igual(vs::kR), vs::igual(vs::kV)});  // le uma textura
+    EXIGE(!vs::serve(c));
+    c = vs::simples();
+    c[18] |= 0x2000;  // endereco relativo, como nos bonecos
+    EXIGE(!vs::serve(c));
+}
+
+TESTE("sombras: a caixa so esta fora quando nenhum canto dela pode cair no mapa") {
+    // Contra a conta feita canto a canto, com matrizes sorteadas.
+    uint32_t semente = 7;
+    const auto sorteio = [&](float ate) {
+        semente = semente * 1664525u + 1013904223u;
+        return (static_cast<float>(semente >> 8) / (1 << 23) - 1) * ate;
+    };
+    int fora = 0, dentro = 0;
+    for (int vez = 0; vez < 20000; ++vez) {
+        arc::Caixa c;
+        float m[16], v[16];
+        for (int i = 0; i < 3; ++i) c.meio[i] = sorteio(3), c.metade[i] = std::fabs(sorteio(1));
+        for (float& x : m) x = sorteio(1);
+        for (float& x : v) x = sorteio(1);
+        float menor[2] = {1e9f, 1e9f}, maior[2] = {-1e9f, -1e9f};
+        for (int canto = 0; canto < 8; ++canto) {
+            float p[3], w[3];
+            for (int i = 0; i < 3; ++i) p[i] = c.meio[i] + (canto >> i & 1 ? 1.f : -1.f) * c.metade[i];
+            for (int k = 0; k < 3; ++k) w[k] = p[0] * m[k] + p[1] * m[4 + k] + p[2] * m[8 + k] + m[12 + k];
+            for (int k = 0; k < 2; ++k) {
+                const float x = w[0] * v[k] + w[1] * v[4 + k] + w[2] * v[8 + k] + v[12 + k];
+                menor[k] = std::min(menor[k], x);
+                maior[k] = std::max(maior[k], x);
+            }
+        }
+        const float longe = std::max({menor[0], menor[1], -maior[0], -maior[1]});  // mais que 1: fora por algum lado
+        const bool disse = arc::fora_do_mapa(c, m, v, 1.02f);
+        if (longe > 1.05f) {
+            ++fora;
+            EXIGE(disse);
+        } else if (longe < 1) {
+            ++dentro;
+            EXIGE(!disse);
+        }
+    }
+    EXIGE(fora > 2000 && dentro > 2000);
+    const float nada = std::nanf(""), m[16] = {nada}, v[16] = {nada};
+    EXIGE(!arc::fora_do_mapa({{9, 9, 9}, {1, 1, 1}}, m, v, 1.02f));  // numero invalido: desenha
+}
+
+constexpr auto kTriangulos = D3DPT_TRIANGLELIST;
+
+// Uma cena de sombra: `dentro` malhas no mapa e `fora` malhas longe dele, cada uma com o seu buffer.
+struct CenaDeSombra {
+    Jogo& j = jogo();
+    std::deque<MalhaDoJogo> malhas;
+    FormatoDoJogo formato;
+    ShaderDeVertices simples, boneco;
+    void (*no_meio)(CenaDeSombra&) = nullptr;  // entre os ajustes e os desenhos
+
+    CenaDeSombra(int dentro, int fora) {
+        arc::sombras().soltar();  // estes objetos nascem sem passar pelo device
+        formato.partes = {{0, 4, 2, 0, 0, 0}, D3DDECL_END()};
+        simples.codigo = vs::simples();
+        boneco.codigo = vs::simples(64);
+        for (int i = 0; i < dentro + fora; ++i) {
+            const float x = i < dentro ? 0.f : 5.f;
+            malhas.emplace_back().v = {99, x, 0, 0, 99, x + 0.5f, 0, 0, 99, x, 0.5f, 0, 99, x, 0, 0.5f};  // a posicao vem depois de um numero
+        }
+    }
+    static void matriz(IDirect3DDevice9* d, UINT onde, float x = 0) {
+        const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1};
+        d->SetVertexShaderConstantF(onde, m, 4);
+    }
+    // Quantos desenhos chegaram na placa, neste quadro.
+    int quadro(float mundo = 0) {
+        IDirect3DDevice9* d = j.device;
+        const int antes = j.placa->do_jogo["DrawIndexedPrimitive"];
+        const Ajuste guardado = j.placa->ajuste;
+        matriz(d, 60);
+        d->SetRenderTarget(0, &j.placa->sombra);
+        d->SetVertexShader(&simples);
+        d->SetVertexDeclaration(&formato);
+        d->SetStreamSourceFreq(0, 1);
+        for (MalhaDoJogo& m : malhas) {
+            matriz(d, 0, mundo);
+            d->SetStreamSource(0, &m, 0, 16);
+            if (no_meio) no_meio(*this);
+            d->DrawIndexedPrimitive(kTriangulos, 0, 0, 4, 0, 1);
+        }
+        const int chegaram = j.placa->do_jogo["DrawIndexedPrimitive"] - antes;
+        d->SetRenderTarget(0, &j.placa->tela);
+        d->DrawIndexedPrimitive(kTriangulos, 0, 0, 4, 0, 1);  // fora do mapa de sombra, nada e pulado
+        EXIGE(j.placa->do_jogo["DrawIndexedPrimitive"] - antes == chegaram + 1);
+        j.placa->ajuste = guardado;
+        j.quadros(1);
+        return chegaram;
+    }
+};
+void escolher_sombras(Jogo& j) {
+    j.apertar(VK_F7);
+    j.apertar(VK_F6, 9);
+    j.apertar(VK_F5);
+    j.apertar(VK_F6);
+    j.apertar(VK_F7);
+}
+
+TESTE("sombras: pula so o que cai fora, e so com a opcao ligada") {
+    CenaDeSombra c(3, 4);
+    EXIGE(c.quadro() == 7 && c.quadro() == 7 && c.malhas[0].leituras == 0);  // de fabrica, desligado
+    escolher_sombras(c.j);
+    EXIGE(g_falso.ini[L"sombras/pular"] == L"1" && arc::sombras().estado() == arc::Sombras::Estado::procurando);
+    EXIGE(c.quadro() == 3 && c.quadro() == 3 && arc::sombras().pulados() == 4 && arc::sombras().estado() == arc::Sombras::Estado::ligado);
+    EXIGE(contem(registro(), "sombras: pulando 4 desenhos fora dos mapas"));
+    for (const MalhaDoJogo& m : c.malhas) EXIGE(m.leituras == 1);  // cada malha e lida uma vez
+    EXIGE(c.quadro(-5) == 4);   // o mundo anda: agora sao as outras que caem fora
+    EXIGE(c.quadro(-9) == 0 && c.quadro(0.6f) == 3 && c.quadro(1.2f) == 0);
+}
+
+TESTE("sombras: na duvida, desenha") {
+    CenaDeSombra c(0, 5);
+    EXIGE(c.quadro() == 0);
+    const auto com = [&](void (*f)(CenaDeSombra&)) {
+        c.no_meio = f;
+        const int n = c.quadro();
+        c.no_meio = nullptr;
+        EXIGE(c.quadro() == 0);
+        return n;
+    };
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->SetVertexShader(&x.boneco); }) == 5);
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->SetStreamSourceFreq(0, 0x40000002); }) == 5);
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->SetFVF(2); }) == 5);
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->BeginStateBlock(); }) == 5);
+    EXIGE(com([](CenaDeSombra& x) { x.j.device->SetStreamSource(0, &x.malhas[0], 48, 16); }) == 5);  // passaria do fim
+    EXIGE(com([](CenaDeSombra& x) { CenaDeSombra::matriz(x.j.device, 60, -5); }) == 5);              // a vista anda
+    EXIGE(com([](CenaDeSombra& x) { const float m[4] = {-5, 0, 0, 1}; x.j.device->SetVertexShaderConstantF(3, m, 1); }) == 5);
+    c.formato.partes[0].Type = 3;  // a posicao tem quatro numeros
+    arc::sombras().soltar();
+    EXIGE(c.quadro() == 5);
+    c.formato.partes[0].Type = 2;
+    for (MalhaDoJogo& m : c.malhas) m.uso = D3DUSAGE_DYNAMIC;  // o jogo reescreve o tempo todo
+    arc::sombras().soltar();
+    EXIGE(c.quadro() == 5 && c.malhas[0].leituras == 1);
+}
+
+TESTE("sombras: uma malha nova no mesmo endereco, ou reescrita, e lida de novo ou deixa de ser pulada") {
+    CenaDeSombra c(0, 5);
+    EXIGE(c.quadro() == 0);
+    const std::vector<float> dentro = {99, 0, 0, 0, 99, 0.5f, 0, 0, 99, 0, 0.5f, 0, 99, 0, 0, 0.5f};
+    c.malhas[0].v = dentro;
+    c.j.placa->proximo_buffer = &c.malhas[0];
+    IDirect3DVertexBuffer9* b = nullptr;
+    c.j.device->CreateVertexBuffer(64, 8, 0, D3DPOOL_DEFAULT, &b, nullptr);
+    c.j.placa->proximo_buffer = nullptr;
+    EXIGE(b == &c.malhas[0] && c.quadro() == 1);
+    c.malhas[1].v = dentro;  // por cima, sem criar outro
+    for (int i = 0; i < 310; ++i) c.quadro();
+    EXIGE(c.quadro() == 2 && contem(registro(), "sombras: o jogo reescreveu uma malha"));
+}
+
+TESTE("sombras: se a placa nao tem o que o jogo pediu, para de pular") {
+    CenaDeSombra c(0, 5);
+    c.no_meio = [](CenaDeSombra& x) { x.j.placa->constantes[3][0] = -5; };  // um bloco de estado mudou por fora
+    EXIGE(c.quadro() == 5 && contem(registro(), "sombras: os ajustes da placa nao sao os que o jogo pediu"));
+    c.no_meio = nullptr;
+    EXIGE(c.quadro() == 5);
+}
+
+TESTE("sombras: muitas malhas novas sao lidas aos poucos, com o raio-x e com um quadro gravado no meio") {
+    CenaDeSombra c(0, 80);
+    EXIGE(c.quadro() == 48 && c.quadro() == 16 && c.quadro() == 0);
+    c.j.apertar(VK_F7);
+    c.j.apertar(VK_F6, 5);
+    c.j.apertar(VK_F5);  // raio-x
+    const uint32_t antes = vezes("DrawIndexedPrimitive");
+    EXIGE(c.quadro() == 0 && vezes("DrawIndexedPrimitive") - antes == 1);
+    c.j.apertar(VK_F5);
+    c.j.apertar(VK_F6, 5);
+    c.j.apertar(VK_F7);
+    EXIGE(c.quadro() == 0);
+}
+
+TESTE("sombras: o F9 alterna pulando e desenhando tudo, e diz a diferenca") {
+    CenaDeSombra c(3, 60);
+    c.j.placa->custo_do_desenho_ms = 0.01;
+    c.quadro();
+    c.quadro();
+    c.j.apertar(VK_F9);
+    int soma = 0;
+    for (int i = 0; i < 900; ++i) soma += c.quadro();
+    EXIGE(soma > 900 * 25 && soma < 900 * 45);
+    c.j.apertar(VK_F9);
+    EXIGE(contem(ultima_medicao(), " + Sombras alternadas") && contem(registro(), "sombras alternadas, quadro inteiro: com 20.64 ms, sem 20.04 ms; diferenca de 0.60 ms"));
+    EXIGE(contem(registro(), "aviso: PULANDO 20.0 MS, SEM PULAR 20.6") && c.quadro() == 3);
+    c.j.placa->custo_do_desenho_ms = 0;
+    c.j.reset(1920, 1080);
+    EXIGE(c.quadro() == 34 && c.quadro() == 3);  // o Reset faz ler tudo de novo, 32 por quadro
+    escolher_sombras(c.j);
+    EXIGE(g_falso.ini[L"sombras/pular"] == L"0" && capa_de(c.j.device)->tabela == capa_de(c.j.device)->base && c.quadro() == 63);
 }
 
 // ---------------------------------------------------------------- outros caminhos

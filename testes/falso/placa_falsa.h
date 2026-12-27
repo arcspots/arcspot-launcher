@@ -99,6 +99,44 @@ struct ShaderDoJogo : Contado<IDirect3DPixelShader9> {
     }
 };
 
+// O que um desenho de sombra usa: uma malha, o formato dela e um shader de vértices.
+struct MalhaDoJogo : Contado<IDirect3DVertexBuffer9> {
+    std::vector<float> v;
+    DWORD uso = 8;  // D3DUSAGE_WRITEONLY
+    int leituras = 0;
+    bool travada = false;
+    HRESULT GetDesc(D3DVERTEXBUFFER_DESC* d) override {
+        *d = {};
+        d->Usage = uso;
+        d->Size = static_cast<UINT>(v.size() * 4);
+        return D3D_OK;
+    }
+    HRESULT Lock(UINT de, UINT bytes, void** p, DWORD como) override {
+        EXIGE(!travada && como == D3DLOCK_READONLY && de + bytes <= v.size() * 4);
+        travada = true;
+        ++leituras;
+        *p = reinterpret_cast<char*>(v.data()) + de;
+        return D3D_OK;
+    }
+    HRESULT Unlock() override { EXIGE(travada); travada = false; return D3D_OK; }
+};
+struct FormatoDoJogo : Contado<IDirect3DVertexDeclaration9> {
+    std::vector<D3DVERTEXELEMENT9> partes;
+    HRESULT GetDeclaration(D3DVERTEXELEMENT9* e, UINT* n) override {
+        *n = static_cast<UINT>(partes.size());
+        if (e) std::copy(partes.begin(), partes.end(), e);
+        return D3D_OK;
+    }
+};
+struct ShaderDeVertices : Contado<IDirect3DVertexShader9> {
+    std::vector<uint32_t> codigo;
+    HRESULT GetFunction(void* saida, UINT* bytes) override {
+        if (saida) memcpy(saida, codigo.data(), codigo.size() * 4);
+        *bytes = static_cast<UINT>(codigo.size() * 4);
+        return D3D_OK;
+    }
+};
+
 // A folha onde a camada pinta o painel antes de copiar. Mora na memória comum, não na placa.
 struct Folha : DaCamada<IDirect3DSurface9>, Pontos {
     static constexpr UINT kSobra = 3;  // a placa pode guardar linhas mais largas que a imagem
@@ -453,6 +491,7 @@ struct Placa : IDirect3DDevice9Ex {
 
     // ---- o que o jogo chama e a camada não usa: só conta
     std::map<std::string, int> do_jogo;
+    IDirect3DVertexBuffer9* proximo_buffer = nullptr;  // o que o CreateVertexBuffer entrega
     HRESULT anotar(const char* nome, double ms = 0) {
         ++do_jogo[nome];
         g_falso.relogio_ms += ms;
@@ -467,7 +506,13 @@ struct Placa : IDirect3DDevice9Ex {
         return anotar("DrawIndexedPrimitiveUP");
     }
     HRESULT SetTextureStageState(DWORD, D3DTEXTURESTAGESTATETYPE, DWORD) override { return anotar("SetTextureStageState"); }
-    HRESULT SetVertexShaderConstantF(UINT, const float*, UINT) override { return anotar("SetVertexShaderConstantF"); }
+    float constantes[256][4] = {};
+    HRESULT SetVertexShaderConstantF(UINT de, const float* v, UINT n) override {
+        if (v) memcpy(constantes[de], v, n * 16);
+        return anotar("SetVertexShaderConstantF");
+    }
+    HRESULT GetVertexShaderConstantF(UINT de, float* v, UINT n) override { memcpy(v, constantes[de], n * 16); return D3D_OK; }
+    HRESULT BeginStateBlock() override { return anotar("BeginStateBlock"); }
     HRESULT SetVertexShaderConstantI(UINT, const int*, UINT) override { return anotar("SetVertexShaderConstantI"); }
     HRESULT SetVertexShaderConstantB(UINT, const BOOL*, UINT) override { return anotar("SetVertexShaderConstantB"); }
     HRESULT SetPixelShaderConstantF(UINT, const float*, UINT) override { return anotar("SetPixelShaderConstantF"); }
@@ -482,7 +527,7 @@ struct Placa : IDirect3DDevice9Ex {
         return anotar("CreateCubeTexture", 2);
     }
     HRESULT CreateVertexBuffer(UINT, DWORD, DWORD, D3DPOOL, IDirect3DVertexBuffer9** b, HANDLE*) override {
-        if (b) *b = nullptr;
+        if (b) *b = proximo_buffer;
         return anotar("CreateVertexBuffer", 2);  // carregar demora: é o que outras threads do jogo fazem
     }
     HRESULT CreateIndexBuffer(UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DIndexBuffer9** b, HANDLE*) override {

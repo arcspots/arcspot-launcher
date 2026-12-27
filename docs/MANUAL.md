@@ -20,7 +20,7 @@ Precisa do FusionFix instalado no jogo.
 
 | No jogo | |
 |---|---|
-| **F7** | Abre e fecha o menu (efeitos, raio-x, linha do tempo, gravar quadro e pular reflexo) |
+| **F7** | Abre e fecha o menu (efeitos, raio-x, linha do tempo, gravar quadro, pular reflexo e pular sombras) |
 | **F6** | No menu: desce uma linha |
 | **F4** e **F5** | No menu: menos e mais. Segurar vai mais rápido |
 | **F8** | Mostra e esconde o painel |
@@ -164,6 +164,16 @@ Com a opção ligada e o menu mostrando PULANDO, aperte **F9**, fique parado uns
 O FPS dessa medição mistura os dois jeitos. No `medicoes.csv` ela sai com "+ Reflexo alternado".
 
 Um quadro gravado com **GRAVAR QUADRO** sai sempre inteiro, com o reflexo.
+
+## Pular as sombras que não aparecem
+
+O GTA IV manda para os mapas de sombra muitos objetos que caem fora deles e não pintam nenhum ponto. Num quadro gravado na rua, eram mais de 1.000 dos 3.103 desenhos de sombra. A camada faz uma caixa em volta de cada objeto e pula o desenho quando a caixa inteira cai fora do mapa.
+
+Para ligar: F7, F6 até **PULAR SOMBRAS** e F5. A escolha fica guardada. O menu mostra **PROCURANDO** até a primeira sombra e depois **PULANDO** com o número de desenhos pulados por quadro. Ao chegar num lugar novo, o número sobe aos poucos, enquanto a camada conhece os objetos.
+
+A imagem não deveria mudar. Se alguma sombra sumir ou piscar, desligue e conte onde foi.
+
+Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e aperte **F9** de novo. Os avisos são como os do reflexo: **PULANDO 19.8 MS, SEM PULAR 20.6**, **MESMO FPS, MAS 0.8 MS DE FOLGA** ou **SOMBRAS: SEM DIFERENCA CLARA**. Com o PULAR REFLEXO também ligado, a medição compara só as sombras. No `medicoes.csv` ela sai com "+ Sombras alternadas".
 
 ## Ler o painel
 

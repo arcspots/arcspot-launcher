@@ -26,6 +26,7 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 | `linha_do_tempo.h/.cpp` | Gravar alguns segundos quadro a quadro, etapa por etapa, e escrever o arquivo do Perfetto |
 | `diagnostico.h/.cpp` | Dizer, a partir desses quadros, quem segura o quadro e onde vai o tempo. Só conta: sem Direct3D |
 | `reflexo.h/.cpp` | Pular o reflexo da água quando a placa diz que nenhuma água apareceu |
+| `sombras.h/.cpp` | Pular os desenhos de sombra que caem inteiros fora do mapa |
 | `captura.h/.cpp` | Gravar um quadro inteiro: cada pedido do jogo e tudo que ele usa |
 | `gravacao.h` | O formato do `quadro.arcq`, usado também pelo repetidor |
 | `funcoes_d3d9.h` | O nome de cada uma das 134 funções do device, na ordem da tabela |

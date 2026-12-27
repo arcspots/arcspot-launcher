@@ -1,5 +1,10 @@
 # Mudanças
 
+## 1.3.0
+
+- **PULAR SOMBRAS**, no fim do menu do jogo. Muitos objetos são desenhados nos mapas de sombra sem pintar nenhum ponto, porque caem inteiros para fora deles. A camada descobre isso antes de desenhar, com uma caixa em volta de cada malha, e pula esses desenhos. Vem desligado.
+- O F9 compara com e sem ele, como já fazia com o reflexo. Com os dois ligados, compara só as sombras.
+
 ## 1.2.3
 
 - Corrigido: no começo do jogo, o **PULAR REFLEXO** podia escolher uma imagem de 16x16 no lugar do mapa do reflexo, pular os desenhos dela e não procurar mais. Agora o mapa precisa ter pelo menos 128 pontos de lado e ser desenhado em 10 quadros seguidos.

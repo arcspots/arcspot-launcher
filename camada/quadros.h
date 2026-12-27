@@ -13,8 +13,9 @@ struct Quadro {
     float efeitos_ms = -1;   // o que os efeitos gastaram da placa; negativo se ainda não há resposta
     bool com_efeitos = false;
     bool com_escala = false;  // o jogo desenhou menor e a camada ampliou
-    bool sem_reflexo = false;  // o reflexo da água foi pulado
-    bool podia_pular = false;  // nenhuma água na tela, mesmo se ele foi desenhado para comparar
+    // Do que o F9 está comparando: o reflexo da água ou as sombras fora do mapa.
+    bool podia_pular = false;  // havia o que pular, mesmo se foi desenhado para comparar
+    bool pulou = false;
     // Do raio-x; negativos quando ele estava desligado.
     float chamadas = -1;     // chamadas do jogo ao device
     float desenhos = -1;

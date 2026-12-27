@@ -74,8 +74,8 @@ std::vector<Quadro> alternados(int blocos, float ganho, float ruido) {
         for (unsigned i = 0; i < kQuadrosDoBloco; ++i) {
             Quadro q{20 + 0.05f * static_cast<float>(b) + (b % 4 < 2 ? ruido : -ruido), 1};
             q.podia_pular = true;
-            q.sem_reflexo = b % 2 != 0;
-            if (q.sem_reflexo) q.total_ms -= ganho;
+            q.pulou = b % 2 != 0;
+            if (q.pulou) q.total_ms -= ganho;
             if (i < 3) q.total_ms = 90;  // a troca atrapalha o comeco do bloco
             v.push_back(q);
         }
@@ -84,9 +84,9 @@ std::vector<Quadro> alternados(int blocos, float ganho, float ruido) {
 }
 
 TESTE("comparar reflexo: acha a diferenca mesmo com a cena ficando mais pesada") {
-    const Comparacao c = comparar_reflexo(alternados(21, 1.5f, 0));
-    EXIGE(c.trocas == 20 && c.sem_mais_rapido == 20 && c.ajudou() && !c.piorou() && c.ganho_ms > 1.4f && c.ganho_ms < 1.6f);
-    EXIGE(comparar_reflexo(alternados(21, -1.5f, 0)).piorou());
+    const Comparacao c = comparar_blocos(alternados(21, 1.5f, 0));
+    EXIGE(c.trocas == 20 && c.pulando_mais_rapido == 20 && c.ajudou() && !c.piorou() && c.ganho_ms > 1.4f && c.ganho_ms < 1.6f);
+    EXIGE(comparar_blocos(alternados(21, -1.5f, 0)).piorou());
 }
 
 TESTE("comparar reflexo: com o vsync segurando, a diferenca aparece fora da espera") {
@@ -95,19 +95,19 @@ TESTE("comparar reflexo: com o vsync segurando, a diferenca aparece fora da espe
         q.espera_ms = 30 - q.total_ms;  // o monitor completa o quadro
         q.total_ms = 30;
     }
-    EXIGE(!comparar_reflexo(v).ajudou() && !comparar_reflexo(v).piorou());
-    const Comparacao c = comparar_reflexo(v, true);
+    EXIGE(!comparar_blocos(v).ajudou() && !comparar_blocos(v).piorou());
+    const Comparacao c = comparar_blocos(v, true);
     EXIGE(c.ajudou() && c.ganho_ms > 1.4f && c.ganho_ms < 1.6f);
 }
 
 TESTE("comparar reflexo: sem diferenca, com ruido ou com poucos quadros, nao inventa") {
-    for (const Comparacao& c : {comparar_reflexo(alternados(21, 0, 0)), comparar_reflexo(alternados(21, 0.1f, 1))}) {
+    for (const Comparacao& c : {comparar_blocos(alternados(21, 0, 0)), comparar_blocos(alternados(21, 0.1f, 1))}) {
         EXIGE(c.bastante() && !c.ajudou() && !c.piorou());
     }
-    EXIGE(!comparar_reflexo(alternados(8, 1.5f, 0)).bastante() && comparar_reflexo({}).trocas == 0);
+    EXIGE(!comparar_blocos(alternados(8, 1.5f, 0)).bastante() && comparar_blocos({}).trocas == 0);
     std::vector<Quadro> agua = alternados(21, 1.5f, 0);
-    for (Quadro& q : agua) q.podia_pular = q.sem_reflexo = false;  // agua na tela o tempo todo
-    EXIGE(comparar_reflexo(agua).trocas == 0);
+    for (Quadro& q : agua) q.podia_pular = q.pulou = false;  // agua na tela o tempo todo
+    EXIGE(comparar_blocos(agua).trocas == 0);
 }
 
 // ---------------------------------------------------------------- painel e menu
@@ -139,7 +139,7 @@ TESTE("painel com tudo ligado e o menu juntos cabem em 720p, 768p e 1080p") {
         const Imagem img = pintar(painel, l, a);
         EXIGE(cabe_na_tela(painel, l, a));
         const float topo = static_cast<float>(img.y + img.altura) + 16;
-        EXIGE(cabe_na_tela(montar_menu(Menu(), Ajustes(), true, "F11 GRAVA", "F11 GRAVA", "DESENHANDO", "F12 DESCE  F10 MENOS  F11 MAIS", topo, a), l, a));
+        EXIGE(cabe_na_tela(montar_menu(Menu(), Ajustes(), true, "F11 GRAVA", "F11 GRAVA", "DESENHANDO", "PROCURANDO", "F12 DESCE  F10 MENOS  F11 MAIS", topo, a), l, a));
     }
 }
 
@@ -166,7 +166,7 @@ TESTE("painel e menu: nenhum texto sai do fundo, nem com os maiores numeros") {
     a.brilho = -100;
     for (unsigned altura : {720u, 1080u, 2160u}) {
         EXIGE(dentro_do_fundo(montar_painel(p, std::vector<Quadro>(200, Quadro{999.f, 1.f}), altura)));
-        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "PULANDO 99999", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
+        EXIGE(dentro_do_fundo(montar_menu(Menu(), a, true, "TECLA 223 GRAVA", "TECLA 223 GRAVA", "PULANDO 99999", "PULANDO 99999", "TECLA 222 DESCE  TECLA 223 MENOS  F12 MAIS", 300, altura)));
     }
     p.resumo.dentro_ms = -1;
     EXIGE(dentro_do_fundo(montar_painel(p, {}, 1080)));
@@ -214,7 +214,7 @@ TESTE("painel: a escala acrescenta uma linha, e o tempo da placa passa a ser o d
 TESTE("menu: da a volta nas linhas") {
     Menu m;
     for (int i = 0; i < Menu::kLinhas; ++i) m.proxima();
-    EXIGE(m.linha == 0 && Menu::kLinhas == 9 && Menu::kLinhaRaioX == 5 && Menu::kLinhaDoTempo == 6 && Menu::kLinhaQuadro == 7 && Menu::kLinhaReflexo == 8);
+    EXIGE(m.linha == 0 && Menu::kLinhas == 10 && Menu::kLinhaRaioX == 5 && Menu::kLinhaDoTempo == 6 && Menu::kLinhaQuadro == 7 && Menu::kLinhaReflexo == 8 && Menu::kLinhaSombras == 9);
 }
 
 TESTE("menu: cada linha muda so o seu ajuste, para nos limites e liga os efeitos") {
@@ -246,7 +246,7 @@ TESTE("menu: a primeira linha liga e desliga, sem mexer no resto") {
 TESTE("menu: as linhas do raio-x e das gravacoes nao mexem nos efeitos, e nao repetem") {
     Menu m;
     Ajustes a;
-    for (int linha : {Menu::kLinhaRaioX, Menu::kLinhaDoTempo, Menu::kLinhaQuadro, Menu::kLinhaReflexo}) {
+    for (int linha : {Menu::kLinhaRaioX, Menu::kLinhaDoTempo, Menu::kLinhaQuadro, Menu::kLinhaReflexo, Menu::kLinhaSombras}) {
         m.linha = linha;
         m.mudar(a, 1);
         EXIGE(a == Ajustes() && m.linha_liga_desliga());

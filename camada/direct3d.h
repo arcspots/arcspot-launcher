@@ -20,6 +20,8 @@ bool ligar_raio_x(bool ligado);
 
 // A tabela que pula o reflexo da água (ver reflexo.h). Vale junto com o raio-x. Falso se não deu.
 bool ligar_reflexo(bool ligado);
+// A que pula os desenhos de sombra fora do mapa (ver sombras.h), por cima das outras. Falso se não deu.
+bool ligar_sombras(bool ligado);
 
 // Só por um quadro: a tabela que grava cada pedido (ver captura.h). Ao desligar, volta a que estava.
 bool ligar_captura(bool ligada);

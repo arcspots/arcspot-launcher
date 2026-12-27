@@ -87,7 +87,7 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.2.3**.
+Current version: **1.3.0**.
 
 | | |
 |---|---|
@@ -96,6 +96,7 @@ Current version: **1.2.3**.
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. Not yet measured in the game |
+| Skipping shadow draws that miss the map (1.3.0) | The same two frames, replayed through the layer: images equal up to rounding, with 1,127 of 3,103 and 206 of 1,092 shadow draws skipped. Not yet measured in the game |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
 ## Build and run
@@ -110,7 +111,7 @@ Single-player only: the launcher refuses a folder that contains the `GTRFClient.
 
 ## Roadmap
 
-1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so shadows come next. The water reflection is already skipped when an occlusion query says no water is visible (off by default).
+1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so shadows matter: draws whose bounding box misses the map can be skipped (off by default), and what is left there comes next. The water reflection is already skipped when an occlusion query says no water is visible (off by default).
 2. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
 3. **New graphics:** better shadows and temporal upscaling.
 

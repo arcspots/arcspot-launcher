@@ -1,5 +1,7 @@
 #include "direct3d.h"
 
+#include <algorithm>
+#include <map>
 #include <string>
 
 #include "arquivos.h"
@@ -10,6 +12,7 @@
 #include "quadro.h"
 #include "raio_x.h"
 #include "reflexo.h"
+#include "sombras.h"
 
 namespace arc {
 
@@ -263,7 +266,19 @@ void** tabela_do_reflexo(bool com_raio_x) {
     return com_raio_x ? contando : sozinha;
 }
 
-bool g_raio_x_ligado = false, g_reflexo_ligado = false, g_captura_ligada = false;
+// A que pula as sombras fora do mapa: uma cópia da que estiver embaixo, com as nossas funções por cima.
+void** tabela_das_sombras(void** embaixo) {
+    static std::map<void**, void**> feitas;  // são quatro no máximo, e nunca apagadas: alguém pode estar no meio de uma
+    void**& t = feitas[embaixo];
+    if (!t) {
+        t = new void*[kDevice_total];
+        std::copy(embaixo, embaixo + kDevice_total, t);
+        for (const Nossa& n : funcoes_das_sombras()) t[n.posicao] = n.funcao;
+    }
+    return t;
+}
+
+bool g_raio_x_ligado = false, g_reflexo_ligado = false, g_sombras_ligadas = false, g_captura_ligada = false;
 
 // A de gravar um quadro. As funções que ela não grava são contadas, para o relatório dizer.
 void** tabela_da_captura() {
@@ -276,17 +291,25 @@ void** tabela_da_captura() {
 }
 
 // A tabela que vale agora, pelo que está ligado. Falso se faltou memória para ela.
-bool usar_tabela(bool captura, bool raio, bool reflexo_da_agua) {
+bool usar_tabela(bool captura, bool raio, bool reflexo_da_agua, bool sombras_de_fora) {
     void** nova = nullptr;
     if (captura) nova = tabela_da_captura();
     else if (reflexo_da_agua) nova = tabela_do_reflexo(raio);
     else if (raio) nova = tabela_do_raio_x();
     if (!nova && (captura || reflexo_da_agua || raio)) return false;
+    if (sombras_de_fora && !captura) {
+        void** const embaixo = nova ? nova : tabela_do_device();
+        if (!embaixo) return false;
+        g_embaixo_das_sombras.store(embaixo, std::memory_order_release);
+        nova = tabela_das_sombras(embaixo);
+    }
     g_captura_ligada = captura;
     g_raio_x_ligado = raio;
     g_reflexo_ligado = reflexo_da_agua;
+    g_sombras_ligadas = sombras_de_fora;
     g_reflexo_com_raio_x.store(raio, std::memory_order_relaxed);
     reflexo().pausar(captura);
+    sombras().pausar(captura);
     trocar_tabelas(tabela_do_device(), nova);
     return true;
 }
@@ -308,7 +331,7 @@ void receber_device(HRESULT hr, T** saida, const D3DPRESENT_PARAMETERS* pp, DWOR
     if (api != "?") anotar_api(api, onde);
     T* const verdadeiro = *saida;
     *saida = vestir_como(verdadeiro, tabela_do_device());
-    usar_tabela(g_captura_ligada, g_raio_x_ligado, g_reflexo_ligado);
+    usar_tabela(g_captura_ligada, g_raio_x_ligado, g_reflexo_ligado, g_sombras_ligadas);
     registrar("device criado: " + modo(pp) + formatar(", flags %#lx, api %s%s", flags, api.c_str(),
                                                       *saida != verdadeiro ? "" : " (ERRO: sem memoria para a capa)"));
 }
@@ -356,7 +379,7 @@ void** tabela_do_d3d() {
 }  // namespace
 
 bool ligar_raio_x(bool ligado) {
-    if (!usar_tabela(g_captura_ligada, ligado, g_reflexo_ligado)) {
+    if (!usar_tabela(g_captura_ligada, ligado, g_reflexo_ligado, g_sombras_ligadas)) {
         registrar("ERRO: sem memoria para o raio-x");
         return false;
     }
@@ -365,7 +388,7 @@ bool ligar_raio_x(bool ligado) {
 }
 
 bool ligar_reflexo(bool ligado) {
-    if (!usar_tabela(g_captura_ligada, g_raio_x_ligado, ligado)) {
+    if (!usar_tabela(g_captura_ligada, g_raio_x_ligado, ligado, g_sombras_ligadas)) {
         registrar("ERRO: sem memoria para pular o reflexo");
         return false;
     }
@@ -374,8 +397,18 @@ bool ligar_reflexo(bool ligado) {
     return true;
 }
 
+bool ligar_sombras(bool ligado) {
+    if (!usar_tabela(g_captura_ligada, g_raio_x_ligado, g_reflexo_ligado, ligado)) {
+        registrar("ERRO: sem memoria para pular as sombras");
+        return false;
+    }
+    sombras().ligar(ligado);
+    registrar(ligado ? "pular sombras: ligado" : "pular sombras: desligado");
+    return true;
+}
+
 bool ligar_captura(bool ligada) {
-    if (usar_tabela(ligada, g_raio_x_ligado, g_reflexo_ligado)) return true;
+    if (usar_tabela(ligada, g_raio_x_ligado, g_reflexo_ligado, g_sombras_ligadas)) return true;
     registrar("ERRO: sem memoria para gravar o quadro");
     return false;
 }

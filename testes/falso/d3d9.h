@@ -64,7 +64,7 @@ struct D3DPRESENT_PARAMETERS { UINT BackBufferWidth, BackBufferHeight; int BackB
 // ---- usados pelos efeitos
 enum D3DSAMPLERSTATETYPE : unsigned { D3DSAMP_ADDRESSU = 1, D3DSAMP_ADDRESSV = 2, D3DSAMP_MAGFILTER = 5, D3DSAMP_MINFILTER = 6, D3DSAMP_MIPFILTER = 7, D3DSAMP_SRGBTEXTURE = 11 };
 enum D3DQUERYTYPE : unsigned { D3DQUERYTYPE_OCCLUSION = 9, D3DQUERYTYPE_TIMESTAMP = 10, D3DQUERYTYPE_TIMESTAMPDISJOINT = 11, D3DQUERYTYPE_TIMESTAMPFREQ = 12 };
-enum { D3DTADDRESS_CLAMP = 3, D3DUSAGE_RENDERTARGET = 1, D3DISSUE_END = 1, D3DISSUE_BEGIN = 2 };
+enum { D3DTADDRESS_CLAMP = 3, D3DUSAGE_RENDERTARGET = 1, D3DUSAGE_DYNAMIC = 0x200, D3DISSUE_END = 1, D3DISSUE_BEGIN = 2 };
 enum { D3DDECLTYPE_FLOAT4 = 3, D3DDECLTYPE_UNUSED = 17, D3DDECLMETHOD_DEFAULT = 0, D3DDECLUSAGE_POSITION = 0, D3DDECLUSAGE_TEXCOORD = 5 };
 struct D3DVERTEXELEMENT9 { WORD Stream, Offset; BYTE Type, Method, Usage, UsageIndex; };
 #define D3DDECL_END() {0xFF, 0, D3DDECLTYPE_UNUSED, 0, 0, 0}
@@ -221,7 +221,7 @@ struct IDirect3DDevice9 : IUnknown {
     virtual HRESULT SetRenderState(D3DRENDERSTATETYPE,DWORD) = 0;
     virtual HRESULT GetRenderState(D3DRENDERSTATETYPE,DWORD*) = 0;
     virtual void vago_CreateStateBlock() { __builtin_trap(); }
-    virtual void vago_BeginStateBlock() { __builtin_trap(); }
+    virtual HRESULT BeginStateBlock() NAO_DA
     virtual void vago_EndStateBlock() { __builtin_trap(); }
     virtual void vago_SetClipStatus() { __builtin_trap(); }
     virtual void vago_GetClipStatus() { __builtin_trap(); }
