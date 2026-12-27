@@ -219,7 +219,7 @@ static class TesteLauncher
             Exige(m[7].Mods == "Carros reais, teste + Efeitos" && m[6].Mods == "Carros reais, teste + Efeitos em parte", "marca dos efeitos");
             Exige(m[5].Mods == "Carros reais, teste + Efeitos + Raio-X", "marca do raio-x");
             Exige(m[1].Mods == "Carros reais, teste + Escala", "marca da escala");
-            Exige(m[2].Mods.EndsWith(" + Sem reflexo"), "marca do reflexo pulado");
+            Exige(m[3].Mods.EndsWith(" + Sem reflexo"), "marca do reflexo pulado");
         });
     }
 }
