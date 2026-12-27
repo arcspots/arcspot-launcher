@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.1.0
+
+- **Repetir quadro** mede também quanto pesam as etapas com muitos desenhos em imagens pequenas, como as sombras e o reflexo: o tempo do quadro sem elas e quanto a imagem muda. É a medida que decide a 2.0.
+
 ## 1.0.2
 
 - O quadro gravado fica bem menor: as texturas comprimidas vão para o arquivo como estão na placa, e não mais abertas. Na rua, um quadro da 1.0.1 passava de 900 MB. Antes de confiar nesse caminho, a gravação prova ele com uma textura própria; se a placa não deixar, volta ao jeito antigo e avisa.

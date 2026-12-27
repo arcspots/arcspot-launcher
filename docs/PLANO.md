@@ -67,14 +67,14 @@ O processador segura o quadro, então o caminho é pedir menos. O primeiro quadr
 |---|---|
 | Tirar pedidos que não mudam nada | Só 3,7% dos pedidos, e 0,08 ms de 2,54 ms no PC do jogo. Não ajuda |
 | Juntar desenhos iguais, um atrás do outro ou não | Só 150 de 6.207 desenhos indexados (2,4%) têm a mesma geometria, o mesmo material e os mesmos ajustes. Quase não ajuda |
-| Os quatro mapas de sombra, de 256x256 cada | 3.099 desenhos indexados, metade do quadro, para imagens bem pequenas |
-| O mapa de 640x256, que parece ser o reflexo | 1.156 desenhos indexados |
+| Os quatro mapas de sombra, de 256x256 cada | 3.099 desenhos indexados, metade do quadro, para imagens bem pequenas. Sem eles, 9,5% dos pontos mudam: são sombras de verdade |
+| O mapa de 640x256, que parece ser o reflexo | 1.156 desenhos indexados. Sem eles, a imagem deste quadro não muda: só um ponto, em 1/255 |
 
 Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms dos 17,0 ms do processador. 
 
 Repetido no PC do jogo, sem a lógica dele, o quadro ainda ocupa a placa por 17,2 ms. Então os dois lados estão perto do limite, e o que só aliviar o processador não basta: cada passo precisa tirar trabalho dos dois. Pular desenhos faz isso. A ordem é:
 
-1. **Atualizar o reflexo em quadros alternados.** O alvo guarda a imagem de um quadro para o outro, então dá para pular os desenhos dele e continuar usando a anterior.
+1. **Não desenhar o reflexo quando nada o mostra.** Falta ver em que lugares ele aparece (água, carros, chuva) e achar um sinal seguro no próprio quadro. Onde ele aparece, atualizar em quadros alternados. O alvo guarda a imagem de um quadro para o outro, então dá para pular os desenhos dele e continuar usando a anterior.
 2. **Cortar das sombras o que não chega a um ponto** no mapa de 256x256.
 3. **O mesmo para as sombras distantes:** atualizar em quadros alternados.
 

@@ -21,29 +21,6 @@ std::string linha(const char* molde, ...) {
     return std::string(t) + "\r\n";
 }
 
-std::string nome_do_formato(uint32_t f) {
-    switch (f) {
-        case 21: return "A8R8G8B8";
-        case 22: return "X8R8G8B8";
-        case 35: return "A2R10G10B10";
-        case 36: return "A16B16G16R16";
-        case 111: return "R16F";
-        case 112: return "G16R16F";
-        case 113: return "A16B16G16R16F";
-        case 114: return "R32F";
-        case 115: return "G32R32F";
-        case 116: return "A32B32G32R32F";
-        default: break;
-    }
-    std::string s;
-    for (int i = 0; i < 4; ++i) {
-        const char c = static_cast<char>(f >> (i * 8));
-        if (c < 32 || c > 126) return "formato " + std::to_string(f);
-        s += c;
-    }
-    return s;
-}
-
 double por_cento(double parte, double todo) { return todo > 0 ? 100 * parte / todo : 0; }
 
 std::string em_ms(double v) {
@@ -131,6 +108,24 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
     t += "  Processador: so a thread que faz os pedidos, sem a logica do jogo e sem escrever nos buffers.\r\n";
     t += "  Total: do primeiro pedido ate a placa terminar. Nao da para virar FPS.\r\n";
 
+    if (!r.cortes.empty()) {
+        t += "\r\nQuanto pesam as etapas em imagens pequenas (o quadro sem os desenhos delas)\r\n";
+        t += "                                      desenhos  processador     placa     total   pontos que mudam\r\n";
+        const auto menos = [](double sem, double com) {
+            char v[32];
+            std::snprintf(v, sizeof v, sem < 0 || com < 0 ? "       -" : "%+8.2f", sem - com);
+            return std::string(v);
+        };
+        t += linha("  %-34s %8s  %11.2f  %8.2f  %8.2f", "o quadro inteiro", "", r.base_dos_cortes.cpu_ms, r.base_dos_cortes.placa_ms, r.base_dos_cortes.total_ms);
+        for (const MedidaDoCorte& c : r.cortes) {
+            t += linha("  %-34s %8u     %s  %s  %s   %15.1f%%", c.nome.c_str(), c.desenhos, menos(c.tempo.cpu_ms, r.base_dos_cortes.cpu_ms).c_str(),
+                       menos(c.tempo.placa_ms, r.base_dos_cortes.placa_ms).c_str(), menos(c.tempo.total_ms, r.base_dos_cortes.total_ms).c_str(),
+                       c.imagem.comparou ? 100 - c.imagem.proximos : 0.0);
+        }
+        t += "  E o maximo que da para ganhar pulando essas etapas; atualizar um quadro sim, outro nao, da a metade.\r\n";
+        t += "  A logica do jogo que prepara esses desenhos nao esta aqui, e a camada nao consegue pular ela.\r\n";
+    }
+
     uint32_t todos = 0, repetidos = 0, desenhos = 0;
     const auto c = contar(g);
     std::vector<std::pair<uint32_t, Contagem>> ordem(c.begin(), c.end());
@@ -148,7 +143,7 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
 
     t += "\r\nAs etapas (cada troca do alvo de desenho)\r\n";
     t += "    n  alvo                               desenhos   pedidos   repetidos\r\n";
-    const auto e = etapas(g);
+    const std::vector<EtapaGravada> e = etapas(g);
     constexpr size_t kMostrar = 150;
     for (size_t i = 0; i < std::min(e.size(), kMostrar); ++i) {
         const std::string alvo = std::to_string(e[i].largura) + "x" + std::to_string(e[i].altura) + " " + nome_do_formato(e[i].formato);

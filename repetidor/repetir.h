@@ -31,8 +31,8 @@ public:
     std::string abrir(const std::wstring& dll);
     std::string carregar(const std::wstring& arquivo);
     // Desenha o quadro uma vez, do mesmo ponto de partida. `sem_repetidos` pula os pedidos à toa;
-    // `ate` para depois de tantos desenhos (0 é o quadro inteiro).
-    Tempo repetir(bool sem_repetidos, uint32_t ate = 0);
+    // `ate` para depois de tantos desenhos (0 é o quadro inteiro); `pular` diz, por pedido, o que deixar de fora.
+    Tempo repetir(bool sem_repetidos, uint32_t ate = 0, const std::vector<uint8_t>* pular = nullptr);
     Imagem32 imagem(bool do_alvo_atual = false);
 
     const quadro_gravado::Gravacao& gravacao() const { return g_; }
@@ -59,7 +59,7 @@ private:
     template <class T>
     T* como(uint32_t id) const { return static_cast<T*>(objeto(id)); }
     IDirect3DSurface9* superficie(const uint8_t* p) const;
-    void executar(const std::vector<quadro_gravado::Pedido>& lista, bool sem_repetidos, uint32_t ate);
+    void executar(const std::vector<quadro_gravado::Pedido>& lista, bool sem_repetidos, uint32_t ate, const std::vector<uint8_t>* pular);
     void esperar(IDirect3DQuery9* q, void* resposta, DWORD tamanho);
     void problema(const std::string& t);
 

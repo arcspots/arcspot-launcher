@@ -64,8 +64,23 @@ std::map<uint32_t, Contagem> contar(const Gravacao& g);
 // Uma etapa: o trecho entre duas trocas do alvo principal.
 struct EtapaGravada {
     uint32_t largura = 0, altura = 0, formato = 0, desenhos = 0, pedidos = 0, repetidos = 0;
+    size_t inicio = 0, fim = 0;  // os pedidos dela, em Gravacao::quadro
 };
 std::vector<EtapaGravada> etapas(const Gravacao& g);
+
+// O quadro sem os desenhos de algumas etapas, para saber quanto elas custam. Limpar o alvo continua.
+struct Corte {
+    std::string nome;
+    std::vector<size_t> quais;  // posições em etapas()
+    uint32_t desenhos = 0;
+};
+// As etapas que valem a pena medir: muitos desenhos num alvo bem menor que a tela, como as sombras e os
+// reflexos. Primeiro cada uma, depois as que desenham no mesmo tipo de alvo juntas, e por fim todas.
+std::vector<Corte> cortes(const Gravacao& g);
+// Um por pedido do quadro: o que pular nesse corte. Além dos desenhos, saem os ajustes que só eles usavam.
+std::vector<uint8_t> o_que_pular(const Gravacao& g, const Corte& c);
+
+std::string nome_do_formato(uint32_t formato);
 
 bool e_um_desenho(uint32_t tipo);
 

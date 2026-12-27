@@ -27,10 +27,19 @@ struct Medidas {
 };
 double mediana(std::vector<double> v);
 
+struct MedidaDoCorte {
+    std::string nome;
+    uint32_t desenhos = 0;
+    Medidas tempo;
+    Diferenca imagem;  // com o quadro inteiro: até onde o que falta aparece
+};
+
 struct Resultado {
     std::string placa, dll, nota;
     Diferenca com_o_jogo, entre_repeticoes, sem_repetidos;
     Medidas inteiro, enxuto;  // todos os pedidos, e sem os repetidos
+    Medidas base_dos_cortes;  // o quadro inteiro, medido alternando com eles
+    std::vector<MedidaDoCorte> cortes;
     std::vector<std::string> problemas;
 };
 std::string relatorio(const quadro_gravado::Gravacao& g, const Resultado& r);

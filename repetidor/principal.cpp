@@ -203,6 +203,28 @@ int wmain(int n, wchar_t** args) {
     res.inteiro = inteiro.medidas();
     res.enxuto = enxuto.medidas();
     res.problemas = r.problemas();
+    // Já salva: se a parte seguinte parar no meio, o que foi medido até aqui não se perde.
+    if (!salvar_texto(pasta + L"quadro.txt", arc::relatorio(g, res))) return falhou("nao deu para salvar o quadro.txt", L"");
+
+    // Quanto pesa cada etapa pequena e cheia. Alternadas entre si e com o quadro inteiro, pelo mesmo motivo.
+    const std::vector<arc::quadro_gravado::Corte> cortes = arc::quadro_gravado::cortes(g);
+    if (!cortes.empty()) {
+        std::printf("Medindo as etapas...\n");
+        std::vector<std::vector<uint8_t>> pular;
+        for (const auto& c : cortes) pular.push_back(arc::quadro_gravado::o_que_pular(g, c));
+        std::vector<Serie> series(cortes.size());
+        Serie base;
+        const ULONGLONG inicio = GetTickCount64();
+        for (unsigned i = 0; vezes ? i < vezes : i < 10 || (i < 200 && GetTickCount64() - inicio < 15000); ++i) {
+            base.por(r.repetir(false));
+            for (size_t c = 0; c < cortes.size(); ++c) series[c].por(r.repetir(false, 0, &pular[c]));
+        }
+        res.base_dos_cortes = base.medidas();
+        for (size_t c = 0; c < cortes.size(); ++c) {
+            r.repetir(false, 0, &pular[c]);
+            res.cortes.push_back({cortes[c].nome, cortes[c].desenhos, series[c].medidas(), arc::comparar(primeira.px, r.imagem().px, nullptr)});
+        }
+    }
     const std::string t = arc::relatorio(g, res);
     std::printf("\n%s", t.c_str());
     if (!salvar_texto(pasta + L"quadro.txt", t)) return falhou("nao deu para salvar o quadro.txt", L"");

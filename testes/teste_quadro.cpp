@@ -4,6 +4,10 @@
 #include "../repetidor/relatorio.h"
 #include "comum.h"
 
+#include <algorithm>
+#include <array>
+#include <map>
+
 using namespace arc;
 using namespace arc::quadro_gravado;
 
@@ -207,6 +211,90 @@ TESTE("quadro: constantes so sao repetidas se todas ja tinham o mesmo valor") {
     EXIGE((repetidos(g) == std::vector<bool>{false, false, true, false, false}));
 }
 
+TESTE("quadro: as etapas a medir sao as cheias em alvo pequeno, uma a uma, por tipo e todas") {
+    Arquivo a;
+    const uint32_t tela = a.recurso(kTela, 64, 64), sombra = a.recurso(kAlvo, 16, 16, 114, 1), reflexo = a.recurso(kAlvo, 32, 16, 113, 1);
+    a.pedir("SetRenderTarget", 0u, tela, 0u, 0u);
+    a.bloco(kComeco, Pacote());
+    const auto etapa = [&](uint32_t alvo, int desenhos) {
+        a.pedir("SetRenderTarget", 0u, alvo, 0u, 0u);
+        for (int i = 0; i < desenhos; ++i) a.pedir("DrawPrimitive", 4u, 0u, 1u);
+    };
+    etapa(sombra, 100);
+    etapa(tela, 300);   // muitos, mas na tela inteira
+    etapa(sombra, 120);
+    etapa(reflexo, 150);
+    etapa(reflexo, 99);  // poucos
+    const uint32_t cabeca[4] = {64, 64, 22, 256};
+    a.bloco(kImagem, Pacote().bytes(cabeca, 16).bytes(std::vector<uint8_t>(64 * 256).data(), 64 * 256));
+    a.fim();
+    Gravacao g;
+    EXIGE(ler(a.b, g) == "");
+    const std::vector<Corte> c = cortes(g);
+    EXIGE(c.size() == 5 && c[0].nome == "etapa 1, 16x16 R32F" && c[2].nome == "etapa 4, 32x16 A16B16G16R16F");
+    EXIGE(c[3].nome == "todas as de 16x16 R32F" && c[3].desenhos == 220 && c[4].desenhos == 370 && c[4].quais.size() == 3);
+    const std::vector<uint8_t> p = o_que_pular(g, c[4]);
+    EXIGE(std::count(p.begin(), p.end(), 1) == 370);  // os alvos continuam sendo trocados
+}
+
+TESTE("quadro: sem uma etapa, cada desenho que fica encontra os mesmos ajustes de antes") {
+    uint32_t semente = 7;
+    const auto sorte = [&](uint32_t n) { return (semente = semente * 1664525u + 1013904223u) / 65536 % n; };
+    for (int vez = 0; vez < 60; ++vez) {
+        Arquivo a;
+        const uint32_t tela = a.recurso(kTela, 64, 64), sombra = a.recurso(kAlvo, 16, 16, 114, 1);
+        a.bloco(kComeco, Pacote());
+        for (int i = 0; i < 400; ++i) {
+            switch (sorte(8)) {
+                case 0: a.pedir("SetRenderState", 7 + sorte(3), sorte(3)); break;
+                case 1: a.pedir("SetSamplerState", sorte(2), 1 + sorte(2), sorte(3)); break;
+                case 2: a.pedir("SetFVF", sorte(4)); break;
+                case 3: a.pedir("SetVertexDeclaration", 0u); break;
+                case 4: case 5: {
+                    const uint32_t n = 1 + sorte(4);
+                    std::vector<float> v(n * 4);
+                    for (float& f : v) f = static_cast<float>(sorte(5));
+                    a.bloco(pos("SetVertexShaderConstantF"), Pacote().por(sorte(5), n).bytes(v.data(), v.size() * 4));
+                    break;
+                }
+                case 6: a.pedir("DrawPrimitive", 4u, 0u, 1u); break;
+                default: if (sorte(4) == 0) a.pedir("SetRenderTarget", 0u, sorte(2) ? tela : sombra, 0u, 0u); break;
+            }
+        }
+        a.fim();
+        Gravacao g;
+        EXIGE(ler(a.b, g) == "");
+        const std::vector<EtapaGravada> e = etapas(g);
+        Corte c;
+        for (size_t i = 0; i < e.size(); i += 2) c.quais.push_back(i);
+        const std::vector<uint8_t> pular = o_que_pular(g, c);
+        // Refaz os ajustes dos dois jeitos e compara em cada desenho que ficou.
+        using Placa = std::map<std::array<uint32_t, 3>, std::vector<uint8_t>>;
+        const auto por = [&](Placa& placa, const Pedido& q) {
+            const uint8_t* p = g.numeros.data() + q.inicio;
+            const uint32_t u0 = ler_em<uint32_t>(p), u1 = q.tamanho > 4 ? ler_em<uint32_t>(p, 4) : 0;
+            const std::vector<uint8_t> tudo(p, p + q.tamanho);
+            if (q.tipo == pos("SetRenderState")) placa[{q.tipo, u0, 0}] = tudo;
+            else if (q.tipo == pos("SetSamplerState")) placa[{q.tipo, u0, u1}] = tudo;
+            else if (q.tipo == pos("SetFVF")) placa[{1, 0, 0}] = tudo;
+            else if (q.tipo == pos("SetVertexDeclaration")) placa[{1, 0, 0}] = {9};
+            else if (q.tipo == pos("SetVertexShaderConstantF")) {
+                for (uint32_t k = 0; k < u1; ++k) placa[{2, u0 + k, 0}].assign(p + 8 + k * 16, p + 24 + k * 16);
+            }
+        };
+        Placa inteiro, cortado;
+        size_t ajustes_a_menos = 0;
+        for (size_t i = 0; i < g.quadro.size(); ++i) {
+            const Pedido& q = g.quadro[i];
+            por(inteiro, q);
+            if (!pular[i]) por(cortado, q);
+            else ajustes_a_menos += !e_um_desenho(q.tipo);
+            if (e_um_desenho(q.tipo) && !pular[i]) EXIGE(inteiro == cortado);
+        }
+        EXIGE(ajustes_a_menos > 20);
+    }
+}
+
 TESTE("quadro: os vertices que cada desenho le, com e sem instancias") {
     Ligacoes l;
     l.fluxos[0] = {5, 100, 10, 1};
@@ -250,9 +338,12 @@ TESTE("quadro: o relatorio conta os pedidos, as etapas e o que faltou") {
     r.inteiro = {10, 16, 20, 5};
     r.enxuto = {9, -1, 20, 5};
     r.problemas = {"nao criou"};
+    r.base_dos_cortes = {2, 17, 18, 5};
+    r.cortes = {{"todas as de 256x256 R32F", 3000, {1.5, 15, 16, 5}, comparar({1, 2, 3, 4}, {1, 2, 3, 4}, nullptr)}};
     const std::string t = relatorio(g, r);
     EXIGE(t.rfind("IMAGEM: SEM COMPARACAO\r\nQUADRO: 10.00 ms no processador\r\n", 0) == 0);
     EXIGE(contem(t, "Os pedidos: 3, sendo 2 desenhos. Repetidos a toa: 0") && contem(t, "-10.0%") && contem(t, "algo (3)") && contem(t, "nao criou"));
+    EXIGE(contem(t, "todas as de 256x256 R32F") && contem(t, "   -0.50") && contem(t, "   -2.00"));
     EXIGE(contem(t, "    1  2x2 X8R8G8B8                              2         3          0"));
 }
 

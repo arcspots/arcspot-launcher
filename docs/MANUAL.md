@@ -129,6 +129,8 @@ O resultado sai na pasta `arcspot`:
 | **IGUAL (so arredondamento)** ou **QUASE IGUAL** | Diferenças pequenas demais para ver |
 | **DIFERENTE** | Algo não foi gravado ou repetido direito. O `quadro.txt` diz o que se sabe; as medidas não valem |
 
+A partir da 1.1.0, o `quadro.txt` traz a tabela **Quanto pesam as etapas em imagens pequenas**. Ela diz quanto tempo o quadro economiza sem os desenhos de cada mapa de sombra e do reflexo, e quantos pontos da imagem mudam. Número negativo é tempo ganho.
+
 Os tempos não viram FPS: falta neles a lógica do jogo e o tempo que ele gasta escrevendo nos buffers.
 
 **Não publique o `quadro.arcq`.** Ele leva texturas e shaders do jogo dentro, e pode passar de 100 MB.

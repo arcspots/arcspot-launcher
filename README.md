@@ -31,7 +31,7 @@ A street frame captured in the game and redrawn 268 times without it, on the sam
 | Submitting the calls (CPU, one thread) | 2.54 ms | 2.46 ms |
 | GPU, first to last timestamp | 17.23 ms | 17.20 ms |
 
-The replayed image is identical to the game's, pixel for pixel. Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
+The replayed image is identical to the game's, pixel for pixel. The replayer can also leave out whole passes and measure what they cost: without the 1,161 draws of the small reflection map, not a single pixel of this frame changes by more than 1/255. Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
 
 ## When the profiler blamed the wrong processor
 
@@ -87,7 +87,7 @@ CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps th
 
 ## Status
 
-Current version: **1.0.2**.
+Current version: **1.1.0**.
 
 | | |
 |---|---|

@@ -394,12 +394,13 @@ IDirect3DSurface9* Repetidor::superficie(const uint8_t* p) const {
     return i < partes.size() ? partes[i] : nullptr;
 }
 
-void Repetidor::executar(const std::vector<Pedido>& lista, bool sem_repetidos, uint32_t ate) {
+void Repetidor::executar(const std::vector<Pedido>& lista, bool sem_repetidos, uint32_t ate, const std::vector<uint8_t>* pular) {
     IDirect3DDevice9* const d = d_;
     uint32_t desenhos = 0;
     const auto retangulo = [](const uint8_t* p) { return ler_em<uint32_t>(p) ? reinterpret_cast<const RECT*>(p + 4) : nullptr; };
     for (const Pedido& q : lista) {
         if (sem_repetidos && q.repetido) continue;
+        if (pular && (*pular)[static_cast<size_t>(&q - lista.data())]) continue;
         const uint8_t* const p = g_.numeros.data() + q.inicio;  // alinhado em 4 bytes
         const auto* const u = reinterpret_cast<const DWORD*>(p);
         switch (q.tipo) {
@@ -459,10 +460,10 @@ void Repetidor::esperar(IDirect3DQuery9* q, void* resposta, DWORD tamanho) {
     while (q->GetData(resposta, tamanho, D3DGETDATA_FLUSH) == S_FALSE && agora_ms() < limite) Sleep(0);
 }
 
-Tempo Repetidor::repetir(bool sem_repetidos, uint32_t ate) {
+Tempo Repetidor::repetir(bool sem_repetidos, uint32_t ate, const std::vector<uint8_t>* pular) {
     // O mesmo ponto de partida, fora da conta: os alvos e os ajustes de quando o quadro começou.
     for (const Antes& a : antes_) d_->UpdateSurface(a.folha, nullptr, a.alvo, nullptr);
-    executar(g_.ajustes, false, 0);
+    executar(g_.ajustes, false, 0, nullptr);
     acabou_->Issue(D3DISSUE_END);
     BOOL feito = FALSE;
     esperar(acabou_, &feito, sizeof feito);
@@ -473,7 +474,7 @@ Tempo Repetidor::repetir(bool sem_repetidos, uint32_t ate) {
         inicio_->Issue(D3DISSUE_END);
     }
     const double comecou = agora_ms();
-    executar(g_.quadro, sem_repetidos, ate);
+    executar(g_.quadro, sem_repetidos, ate, pular);
     t.cpu_ms = agora_ms() - comecou;
     if (inicio_) {
         fim_->Issue(D3DISSUE_END);

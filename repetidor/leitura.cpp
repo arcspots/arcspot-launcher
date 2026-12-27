@@ -47,6 +47,27 @@ bool tamanho_certo(uint32_t tipo, const uint8_t* p, uint64_t n) {
     }
 }
 
+bool e_de_constantes(uint32_t tipo) {
+    return tipo == POSICAO(SetVertexShaderConstantF) || tipo == POSICAO(SetVertexShaderConstantI) || tipo == POSICAO(SetVertexShaderConstantB) ||
+           tipo == POSICAO(SetPixelShaderConstantF) || tipo == POSICAO(SetPixelShaderConstantI) || tipo == POSICAO(SetPixelShaderConstantB);
+}
+
+// Qual ajuste o pedido troca. Dois pedidos com a mesma chave: o último vale. Falso se não é um ajuste simples.
+bool chave_de(uint32_t tipo, const uint8_t* p, uint64_t& chave) {
+    const auto u = [&](size_t i) { return ler_em<uint32_t>(p, i * 4); };
+    chave = static_cast<uint64_t>(tipo) << 32;
+    switch (tipo) {
+        case POSICAO(SetRenderTarget): case POSICAO(SetClipPlane): case POSICAO(SetRenderState): case POSICAO(SetTexture):
+        case POSICAO(SetStreamSource): case POSICAO(SetStreamSourceFreq): case POSICAO(SetTransform): chave |= u(0); return true;
+        case POSICAO(SetSamplerState): case POSICAO(SetTextureStageState): chave |= u(0) << 8 | u(1); return true;
+        // O formato dos vértices vem de um ou de outro: o último vale.
+        case POSICAO(SetVertexDeclaration): case POSICAO(SetFVF): chave = static_cast<uint64_t>(POSICAO(SetFVF)) << 32; return true;
+        case POSICAO(SetDepthStencilSurface): case POSICAO(SetViewport): case POSICAO(SetScissorRect): case POSICAO(SetMaterial):
+        case POSICAO(SetVertexShader): case POSICAO(SetPixelShader): case POSICAO(SetIndices): return true;
+        default: return false;
+    }
+}
+
 class Preparador {
 public:
     explicit Preparador(Gravacao& g) : g_(g) {}
@@ -246,19 +267,13 @@ private:
                         std::fill(primeiro, primeiro + u(1), static_cast<uint8_t>(1));
                         continue;
                     }
-                    case POSICAO(SetRenderTarget): case POSICAO(SetClipPlane): case POSICAO(SetRenderState): case POSICAO(SetTexture):
-                    case POSICAO(SetStreamSource): case POSICAO(SetStreamSourceFreq): case POSICAO(SetTransform): chave |= u(0); break;
-                    case POSICAO(SetSamplerState): case POSICAO(SetTextureStageState): chave |= u(0) << 8 | u(1); break;
-                    // O formato dos vértices vem de um ou de outro: o último vale.
-                    case POSICAO(SetVertexDeclaration): case POSICAO(SetFVF): chave = static_cast<uint64_t>(POSICAO(SetFVF)) << 32; break;
-                    case POSICAO(SetDepthStencilSurface): case POSICAO(SetViewport): case POSICAO(SetScissorRect): case POSICAO(SetMaterial):
-                    case POSICAO(SetVertexShader): case POSICAO(SetPixelShader): case POSICAO(SetIndices): break;
                     case POSICAO(DrawPrimitiveUP): tem.erase(static_cast<uint64_t>(POSICAO(SetStreamSource)) << 32); continue;
                     case POSICAO(DrawIndexedPrimitiveUP):
                         tem.erase(static_cast<uint64_t>(POSICAO(SetStreamSource)) << 32);
                         tem.erase(static_cast<uint64_t>(POSICAO(SetIndices)) << 32);
                         continue;
-                    default: continue;  // desenhar e limpar nunca são à toa
+                    default:
+                        if (!chave_de(q.tipo, p, chave)) continue;  // desenhar e limpar nunca são à toa
                 }
                 std::vector<uint8_t> agora(p, p + q.tamanho);
                 agora.push_back(static_cast<uint8_t>(q.tipo));  // SetFVF e SetVertexDeclaration dividem a chave
@@ -376,6 +391,29 @@ std::string ler_gravacao(std::FILE* f, Gravacao& g, const Receptor& quem) {
     }
 }
 
+std::string nome_do_formato(uint32_t f) {
+    switch (f) {
+        case 21: return "A8R8G8B8";
+        case 22: return "X8R8G8B8";
+        case 35: return "A2R10G10B10";
+        case 36: return "A16B16G16R16";
+        case 111: return "R16F";
+        case 112: return "G16R16F";
+        case 113: return "A16B16G16R16F";
+        case 114: return "R32F";
+        case 115: return "G32R32F";
+        case 116: return "A32B32G32R32F";
+        default: break;
+    }
+    std::string s;
+    for (int i = 0; i < 4; ++i) {
+        const char c = static_cast<char>(f >> (i * 8));
+        if (c < 32 || c > 126) return "formato " + std::to_string(f);
+        s += c;
+    }
+    return s;
+}
+
 std::map<uint32_t, Contagem> contar(const Gravacao& g) {
     std::map<uint32_t, Contagem> c;
     for (const Pedido& q : g.quadro) {
@@ -400,12 +438,15 @@ std::vector<EtapaGravada> etapas(const Gravacao& g) {
     };
     EtapaGravada atual;
     for (const Pedido& q : g.ajustes) alvo(q, atual);
-    for (const Pedido& q : g.quadro) {
+    for (size_t i = 0; i < g.quadro.size(); ++i) {
+        const Pedido& q = g.quadro[i];
         EtapaGravada nova;
         if (alvo(q, nova)) {
             if (atual.pedidos) lista.push_back(atual);
             atual = nova;
+            atual.inicio = i;
         }
+        atual.fim = i + 1;
         if (q.nosso) continue;
         ++atual.pedidos;
         atual.repetidos += q.repetido;
@@ -413,6 +454,71 @@ std::vector<EtapaGravada> etapas(const Gravacao& g) {
     }
     if (atual.pedidos) lista.push_back(atual);
     return lista;
+}
+
+std::vector<Corte> cortes(const Gravacao& g) {
+    constexpr uint32_t kMuitos = 100;
+    constexpr size_t kNoMaximo = 8;
+    const std::vector<EtapaGravada> e = etapas(g);
+    const uint64_t tela = static_cast<uint64_t>(g.imagem.largura) * g.imagem.altura;
+    std::vector<Corte> um_por_um, juntas;
+    Corte todas{"todas acima", {}, 0};
+    for (size_t i = 0; i < e.size() && um_por_um.size() < kNoMaximo; ++i) {
+        if (e[i].desenhos < kMuitos || static_cast<uint64_t>(e[i].largura) * e[i].altura * 4 > tela) continue;
+        const std::string alvo = std::to_string(e[i].largura) + "x" + std::to_string(e[i].altura) + " " + nome_do_formato(e[i].formato);
+        um_por_um.push_back({"etapa " + std::to_string(i + 1) + ", " + alvo, {i}, e[i].desenhos});
+        const std::string nome = "todas as de " + alvo;
+        auto grupo = std::find_if(juntas.begin(), juntas.end(), [&](const Corte& c) { return c.nome == nome; });
+        if (grupo == juntas.end()) grupo = juntas.insert(juntas.end(), Corte{nome, {}, 0});
+        for (Corte* c : {&*grupo, &todas}) {
+            c->quais.push_back(i);
+            c->desenhos += e[i].desenhos;
+        }
+    }
+    std::vector<Corte> lista = um_por_um;
+    for (const Corte& c : juntas) {
+        if (c.quais.size() > 1) lista.push_back(c);
+    }
+    if (juntas.size() > 1) lista.push_back(todas);
+    return lista;
+}
+
+std::vector<uint8_t> o_que_pular(const Gravacao& g, const Corte& c) {
+    std::vector<uint8_t> pular(g.quadro.size());
+    const std::vector<EtapaGravada> e = etapas(g);
+    for (size_t n : c.quais) {
+        for (size_t i = e[n].inicio; i < e[n].fim; ++i) pular[i] = e_um_desenho(g.quadro[i].tipo);
+    }
+    // Um ajuste que outro substitui antes de alguém usar não serviu para nada.
+    std::map<uint64_t, size_t> esperando;             // quem pôs cada ajuste, ainda sem uso
+    std::map<size_t, uint32_t> constantes_vivas;      // de um pedido de constantes, quantas ainda valem
+    for (size_t i = 0; i < g.quadro.size(); ++i) {
+        if (pular[i]) continue;
+        const Pedido& q = g.quadro[i];
+        const uint8_t* p = g.numeros.data() + q.inicio;
+        uint64_t chave = static_cast<uint64_t>(q.tipo) << 32;
+        if (e_de_constantes(q.tipo)) {
+            const uint32_t de = ler_em<uint32_t>(p), n = ler_em<uint32_t>(p, 4);
+            for (uint32_t k = de; k < de + n; ++k) {
+                const auto [quem, novo] = esperando.try_emplace(chave | k, i);
+                if (!novo) {
+                    if (--constantes_vivas[quem->second] == 0) pular[quem->second] = 1;
+                    quem->second = i;
+                }
+            }
+            constantes_vivas[i] = n;
+        } else if (q.tipo != POSICAO(SetRenderTarget) && q.tipo != POSICAO(SetDepthStencilSurface) && chave_de(q.tipo, p, chave)) {
+            const auto [quem, novo] = esperando.try_emplace(chave, i);
+            if (!novo) {
+                pular[quem->second] = 1;
+                quem->second = i;
+            }
+        } else if (e_um_desenho(q.tipo) || q.tipo == POSICAO(Clear)) {
+            esperando.clear();
+            constantes_vivas.clear();
+        }
+    }
+    return pular;
 }
 
 }  // namespace quadro_gravado
