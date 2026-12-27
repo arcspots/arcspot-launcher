@@ -33,7 +33,9 @@ inline float mediana(std::vector<float> v) {
     return *meio;
 }
 
-inline Comparacao comparar_reflexo(const std::vector<Quadro>& q) {
+// Com `sem_espera`, só o que passou fora do Present. Com o vsync segurando, o tempo do quadro é o do
+// monitor dos dois jeitos, e só ali a diferença aparece; o trabalho da placa fica de fora.
+inline Comparacao comparar_reflexo(const std::vector<Quadro>& q, bool sem_espera = false) {
     Comparacao c;
     std::vector<float> com, sem, ganhos;
     float antes = -1;  // a mediana do bloco vizinho; negativa se não há
@@ -41,7 +43,7 @@ inline Comparacao comparar_reflexo(const std::vector<Quadro>& q) {
         size_t fim = i;
         while (fim < q.size() && q[fim].podia_pular == q[i].podia_pular && q[fim].sem_reflexo == q[i].sem_reflexo) ++fim;
         std::vector<float> tempos;
-        for (size_t k = i + kSobraDaTroca; k < fim; ++k) tempos.push_back(q[k].total_ms);
+        for (size_t k = i + kSobraDaTroca; k < fim; ++k) tempos.push_back(q[k].total_ms - (sem_espera ? q[k].espera_ms : 0));
         if (!q[i].podia_pular || tempos.size() < kMinimoDoBloco) {
             antes = -1;  // apareceu água, ou o bloco foi cortado
         } else {

@@ -335,11 +335,16 @@ void Sessao::terminar_medicao(double agora) {
                        ok1 && ok2 && ok3 ? "" : " (ERRO ao gravar)"));
     if (!(ok1 && ok2 && ok3)) return avisar("ERRO AO SALVAR A MEDICAO", agora);
     if (!reflexo_) return avisar(formatar("SALVO: %.0f FPS  1%% LOW %.0f", r.fps, r.um_porcento), agora);
-    const Comparacao c = comparar_reflexo(q);
-    registrar(formatar("reflexo alternado: com %.2f ms, sem %.2f ms; diferenca de %.2f ms, e sem ele foi mais rapido em %u de %u trocas",
-                       c.com_ms, c.sem_ms, c.ganho_ms, static_cast<unsigned>(c.sem_mais_rapido), static_cast<unsigned>(c.trocas)));
+    const Comparacao c = comparar_reflexo(q), fora = comparar_reflexo(q, true);
+    const auto anotar = [](const char* o_que, const Comparacao& x) {
+        registrar(formatar("reflexo alternado, %s: com %.2f ms, sem %.2f ms; diferenca de %.2f ms, e sem ele foi mais rapido em %u de %u trocas",
+                           o_que, x.com_ms, x.sem_ms, x.ganho_ms, static_cast<unsigned>(x.sem_mais_rapido), static_cast<unsigned>(x.trocas)));
+    };
+    anotar("quadro inteiro", c);
+    anotar("fora do Present", fora);
     avisar(!c.bastante()              ? "MECA UNS 30 S SEM AGUA NA TELA"
            : c.ajudou() || c.piorou() ? formatar("SEM REFLEXO %.1f MS, COM %.1f", c.sem_ms, c.com_ms)
+           : fora.ajudou()            ? formatar("MESMO FPS, MAS %.1f MS DE FOLGA", fora.ganho_ms)
                                       : "REFLEXO: SEM DIFERENCA CLARA", agora);
 }
 

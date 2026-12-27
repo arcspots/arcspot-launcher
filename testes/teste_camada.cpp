@@ -977,7 +977,8 @@ TESTE("reflexo: o F9 alterna com e sem ele e diz a diferenca, e desligar devolve
     const double media = chegaram(j, 900);
     EXIGE(media > 30 && media < 45);  // metade dos quadros com 67, metade com 7
     j.apertar(VK_F9);
-    EXIGE(contem(registro(), "diferenca de 0.60 ms, e sem ele foi mais rapido em 1") && contem(registro(), "aviso: SEM REFLEXO 20.1 MS, COM 20.7"));
+    EXIGE(contem(registro(), "quadro inteiro: com 20.67 ms, sem 20.07 ms; diferenca de 0.60 ms") &&
+          contem(registro(), "fora do Present: com 16.67 ms, sem 16.07 ms; diferenca de 0.60 ms") && contem(registro(), "aviso: SEM REFLEXO 20.1 MS, COM 20.7"));
     EXIGE(chegaram(j, 100) == 7);  // acabou a medicao, volta a pular sempre
     j.placa->custo_do_desenho_ms = 0;
     escolher_reflexo(j);

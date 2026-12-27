@@ -157,6 +157,7 @@ Com a opção ligada e o menu mostrando PULANDO, aperte **F9**, fique parado uns
 | Aviso | O que é |
 |---|---|
 | SEM REFLEXO 19.8 MS, COM 21.6 | O tempo de um quadro de cada jeito; pelo menos 8 em cada 10 comparações deram o mesmo lado |
+| MESMO FPS, MAS 1.5 MS DE FOLGA | O FPS não mudou, em geral porque o vsync segura, mas o processador terminou antes. Num lugar mais pesado, ou sem o vsync, essa folga pode virar FPS |
 | REFLEXO: SEM DIFERENCA CLARA | A diferença, se existe, é menor que a variação do jogo |
 | MECA UNS 30 S SEM AGUA NA TELA | Faltaram blocos para comparar |
 

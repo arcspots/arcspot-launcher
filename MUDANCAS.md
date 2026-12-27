@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.2.2
+
+- A comparação do reflexo com o F9 também desconta a espera no `Present`. Com o vsync segurando em 60 FPS, os dois jeitos dão o mesmo tempo de quadro, e a diferença só aparece aí.
+
 ## 1.2.1
 
 - Com o **PULAR REFLEXO** ligado, o F9 alterna sozinho blocos de quadros com e sem o reflexo, e diz no fim se pular ajuda e quanto. Duas medições separadas variam mais que essa diferença.

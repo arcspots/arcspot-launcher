@@ -89,6 +89,17 @@ TESTE("comparar reflexo: acha a diferenca mesmo com a cena ficando mais pesada")
     EXIGE(comparar_reflexo(alternados(21, -1.5f, 0)).piorou());
 }
 
+TESTE("comparar reflexo: com o vsync segurando, a diferenca aparece fora da espera") {
+    std::vector<Quadro> v = alternados(21, 1.5f, 0);
+    for (Quadro& q : v) {
+        q.espera_ms = 30 - q.total_ms;  // o monitor completa o quadro
+        q.total_ms = 30;
+    }
+    EXIGE(!comparar_reflexo(v).ajudou() && !comparar_reflexo(v).piorou());
+    const Comparacao c = comparar_reflexo(v, true);
+    EXIGE(c.ajudou() && c.ganho_ms > 1.4f && c.ganho_ms < 1.6f);
+}
+
 TESTE("comparar reflexo: sem diferenca, com ruido ou com poucos quadros, nao inventa") {
     for (const Comparacao& c : {comparar_reflexo(alternados(21, 0, 0)), comparar_reflexo(alternados(21, 0.1f, 1))}) {
         EXIGE(c.bastante() && !c.ajudou() && !c.piorou());
