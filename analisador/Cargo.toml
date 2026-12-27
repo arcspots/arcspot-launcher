@@ -1,0 +1,19 @@
+[package]
+name = "arcspot-analisar"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Lê um quadro gravado pelo ARCSPOT e mostra onde está o trabalho dele"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+strip = true

@@ -52,6 +52,10 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 
 O formato, a prova de que a imagem é a mesma e os limites estão no [plano técnico](PLANO.md).
 
+## O analisador
+
+`arcspot-analisar.exe`, em Rust, abre o mesmo `quadro.arcq` sem desenhar nada. Mostra o que cada etapa pede e quem usa o resultado dela. É separado do `compilar.bat`: os detalhes estão no [README dele](../analisador/README.md).
+
 ## Um quadro
 
 1. O jogo chama `Present` na capa.

@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; --fundo: light-dark(#fff, #191919); --texto: light-dark(#191919, #efefef);
+  --fraco: light-dark(#666, #9c9c9c); --linha: light-dark(#e6e6e6, #333); --barra: light-dark(#257de0, #338ced); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0; }
+h2 { font-size: 19px; margin: 44px 0 4px; }
+p { margin: 4px 0 12px; max-width: 70ch; }
+.origem, .nota { color: var(--fraco); }
+.nota { font-size: 13px; margin-top: 8px; }
+.topo { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 24px; margin: 28px 0 0; }
+.topo dt { color: var(--fraco); }
+.topo dd { margin: 0; font-size: 28px; font-weight: 600; line-height: 1.25; }
+.topo dd.nota { font-size: 13px; font-weight: 400; }
+.rola { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid var(--linha); white-space: nowrap; }
+thead th { color: var(--fraco); font-size: 13px; font-weight: 400; }
+tbody th { font-weight: 500; }
+.n { text-align: right; }
+.l { white-space: normal; min-width: 130px; }
+td.barra { min-width: 150px; }
+td.barra span { display: block; line-height: 1.3; }
+td.barra i { display: block; height: 6px; width: var(--v); background: var(--barra); border-radius: 0 3px 3px 0; }
+tr:hover > *, tr:target > * { background: light-dark(#f4f7fb, #232a33); }
+a { color: light-dark(#1b64be, #84b9f3); }

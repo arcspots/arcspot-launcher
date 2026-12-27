@@ -1,6 +1,6 @@
 # ARCSPOT Launcher
 
-A graphics layer, frame profiler, frame capture tool and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++ and C#.
+A graphics layer, frame profiler, frame capture tool and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++, C# and Rust.
 
 The layer sits between the game and Direct3D 9. It measures every frame on the CPU and the GPU, works out which one is holding the frame rate back, and draws its own overlay, menu and image effects inside the game.
 
@@ -17,6 +17,7 @@ Version 1.0.0 in the game, on Vulkan with a GTX 1050 at 1920x1080. Effects on: s
 - **API X-ray:** counts the game's calls to the 134 Direct3D 9 device functions and times 39 of them. When it is off, the game uses a function table with no counters in it.
 - **Frame timeline:** records up to 300 frames or 5 seconds, pass by pass, on the CPU and the GPU, and opens in [Perfetto](https://ui.perfetto.dev).
 - **Frame capture and replay:** saves one whole frame (commands, textures, buffers, shaders and the state left by earlier frames), redraws it outside the game, compares the image pixel by pixel and times it over and over.
+- **Frame analysis:** a separate Rust tool reads a captured frame in well under a second and writes a page with the draws and triangles of each pass, what each pass reads, who uses its output, and which passes nobody uses.
 - **Bottleneck diagnosis:** reads the timeline and reports whether the GPU, the CPU or the display is the limit, or says it can't tell.
 - **Image effects:** sharpness, brightness, contrast and saturation in a single HLSL pass.
 - **Resolution scaling:** the game renders at a lower resolution and the layer upscales it with a Catmull-Rom filter.
@@ -59,6 +60,7 @@ flowchart LR
     F --> D["Direct3D 9 or Vulkan"]
     A -- "benchmark CSV" --> L
     A -- "quadro.arcq" --> R["ArcspotRepetir.exe<br/>replay, compare, time"]
+    A -- "quadro.arcq" --> N["arcspot-analisar.exe<br/>Rust, pass graph"]
 ```
 
 - **A private wrapper object instead of a shared vtable hook.** An early version patched the function table that every device in the process shares. Another program hooked it too, and the two called each other until the stack ran out. Now only the game sees the layer's object.
@@ -83,7 +85,13 @@ A second suite uses real Direct3D 9 implementations: a small game is captured an
 testes/testar_real.sh [path to DXVK's 32-bit d3d9.dll]
 ```
 
-CI runs both suites on Linux, builds the 32-bit binaries on Windows and keeps them as a download on each run.
+The Rust analyzer has its own tests, which also cut a capture at every byte and corrupt each byte in turn:
+
+```bash
+cd analisador && cargo test
+```
+
+CI runs all of them, the first two on Linux, builds the 32-bit binaries on Windows and keeps them as a download on each run.
 
 ## Status
 
@@ -97,6 +105,7 @@ Current version: **1.3.0**.
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. Not yet measured in the game |
 | Skipping shadow draws that miss the map (1.3.0) | The same two frames, replayed through the layer: images equal up to rounding, with 1,127 of 3,103 and 206 of 1,092 shadow draws skipped. Not yet measured in the game |
+| Frame analyzer (Rust) | Three frames captured in the game: size, format, draws and calls of every pass match what the C++ replayer reads |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
 
 ## Build and run
@@ -125,6 +134,7 @@ The code, comments and in-game text are in Portuguese.
 |---|---|
 | [`camada`](camada) | The graphics layer (C++17, HLSL) |
 | [`repetidor`](repetidor) | The frame replayer (C++17) |
+| [`analisador`](analisador) | The frame analyzer (Rust) |
 | [`launcher`](launcher) | The launcher (C#, Windows Forms) |
 | [`testes`](testes) | Tests, the fake Direct3D 9 device and recorded data |
 | [`docs`](docs) | [Manual](docs/MANUAL.md), [architecture](docs/ARQUITETURA.md), [technical plan](docs/PLANO.md) and [bugs and lessons](docs/DEFEITOS.md) |
