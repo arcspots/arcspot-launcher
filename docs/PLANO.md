@@ -4,7 +4,7 @@ O objetivo final é um motor gráfico próprio para o GTA IV. Mexer nele direto 
 
 | Versão | O que entra | Situação |
 |---|---|---|
-| **1.0** | Gravar um quadro e repetir fora do jogo | Um quadro leve do GTA IV (532 desenhos) já se repete em outra placa. Falta um pesado, no mesmo PC do jogo |
+| **1.0** | Gravar um quadro e repetir fora do jogo | Quadros do GTA IV com 532 e 6.706 desenhos se repetem em outra placa. Falta repetir no mesmo PC do jogo |
 | **2.0** | Desenhar o mesmo quadro com menos trabalho | Plano |
 | **3.0** | Motor próprio, de Direct3D 9 para Vulkan | Plano |
 | **4.0** | Gráficos novos | Plano |
@@ -61,14 +61,24 @@ O quadro é repetido muitas vezes, sem escrever nada em buffers no caminho: cada
 
 ## 2.0: menos trabalho para o mesmo quadro
 
-A gravação de 1920x1080 mostrou o processador segurando o quadro, com uns 9.600 desenhos em cada um. O caminho é pedir menos.
+O processador segura o quadro, então o caminho é pedir menos. O primeiro quadro gravado na rua (6.706 desenhos, 41.112 pedidos, 1920x1080) mostrou onde vale a pena mexer:
 
-1. **Tirar pedidos que não mudam nada.** O relatório da 1.0 já conta quantos são e mede o quadro sem eles. O DXVK também ignora boa parte deles, então o ganho pode ser pequeno. É a primeira coisa a medir.
-2. **Juntar desenhos parecidos** com instâncias: o mesmo objeto, com o mesmo material, em posições diferentes. Para isso é preciso entender em que constantes do shader o jogo põe a posição.
-3. **Ordenar desenhos** dentro de uma etapa, só onde a ordem não muda a imagem (sem transparência).
-4. **Levar para o jogo**, ao vivo, só o que ganhou tempo no quadro repetido e manteve a imagem.
+| Ideia | O que o quadro mostrou |
+|---|---|
+| Tirar pedidos que não mudam nada | Só 3,7% dos pedidos. Quase não ajuda |
+| Juntar desenhos iguais, um atrás do outro ou não | Só 150 de 6.207 desenhos indexados (2,4%) têm a mesma geometria, o mesmo material e os mesmos ajustes. Quase não ajuda |
+| Os quatro mapas de sombra, de 256x256 cada | 3.099 desenhos indexados, metade do quadro, para imagens bem pequenas |
+| O mapa de 640x256, que parece ser o reflexo | 1.156 desenhos indexados |
 
-**Pronta quando:** a imagem continua igual, e o tempo do processador cai no quadro repetido e numa medição dentro do jogo. Se o passo 1 não der ganho mensurável, ele não entra.
+Numa linha do tempo gravada na rua, as sombras levaram 3,8 ms e o reflexo 2,9 ms dos 17,0 ms do processador. A ordem de trabalho passa a ser:
+
+1. **Atualizar o reflexo em quadros alternados.** O alvo guarda a imagem de um quadro para o outro, então dá para pular os desenhos dele e continuar usando a anterior.
+2. **Cortar das sombras o que não chega a um ponto** no mapa de 256x256.
+3. **O mesmo para as sombras distantes:** atualizar em quadros alternados.
+
+Isso muda um pouco a imagem, então cada passo vira uma opção que se desliga, com a diferença medida ponto a ponto no quadro repetido.
+
+**Pronta quando:** o tempo do processador cai no quadro repetido e numa medição dentro do jogo, e a diferença na imagem não se nota jogando. O que não der ganho mensurável não entra.
 
 ## 3.0: motor próprio
 
@@ -86,4 +96,4 @@ Só faz sentido com o motor próprio, que sabe o que cada etapa desenha: sombras
 
 ## O próximo passo
 
-Gravar dois ou três quadros no GTA IV, em lugares diferentes, e conferir se a imagem repetida bate. O `quadro.txt` deles decide por onde a 2.0 começa.
+Repetir o quadro da rua no mesmo PC em que ele foi gravado. Em outra placa sobraram duas manchas pequenas numa lanterna, que mudam conforme o modo de conta do DXVK. Na placa original elas não devem aparecer.

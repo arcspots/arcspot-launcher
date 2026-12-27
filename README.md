@@ -81,7 +81,7 @@ Current version: **1.0.2**.
 | | |
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
-| Frame capture and replay | Captured in the game (532 draws) and replayed on a different GPU: outside the FusionFix FPS counter, 98.1% of pixels are within 2/255 and the PSNR is 50.5 dB. The counter had the wrong color; 1.0.1 fixes the cause. Street frames with about 7,500 draws were captured but not replayed yet |
+| Frame capture and replay | Two frames captured in the game (532 and 6,706 draws) replayed on a different, software GPU. In the larger one 97.9% of pixels are within 2/255; what stands out is two small blotches on a tail light that change with DXVK's float mode. Not yet replayed on the PC that captured them |
 | Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
 | Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Resolution scaling | Passes the automated tests; not yet confirmed in the game |
@@ -98,7 +98,7 @@ Single-player only: the launcher refuses a folder that contains the `GTRFClient.
 
 ## Roadmap
 
-1. **Draw optimization:** remove redundant commands and batch similar draws. The 1920x1080 recording has about 9,600 draws per frame.
+1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so the work starts there and in the reflection map.
 2. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
 3. **New graphics:** better shadows and temporal upscaling.
 
