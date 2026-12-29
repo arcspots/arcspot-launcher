@@ -31,6 +31,51 @@ std::string em_ms(double v) {
 
 }  // namespace
 
+Imagem32 abrir_pontos(uint32_t largura, uint32_t altura, uint32_t formato, const uint8_t* p, size_t passo) {
+    Imagem32 i;
+    const bool oito = formato == 21 || formato == 22;
+    const bool dez = formato == 35, dez_invertido = formato == 31, cinco = formato == 23;
+    const bool invertido = formato == 32 || formato == 33;
+    const bool real = formato == 114, meio = formato == 113;
+    if (!oito && !dez && !dez_invertido && !cinco && !invertido && !real && !meio) return i;
+    i.largura = largura;
+    i.altura = altura;
+    i.px.resize(static_cast<size_t>(largura) * altura * 4);
+    // Um float de 16 bits, só o bastante para mostrar na tela.
+    const auto de_meio = [](uint16_t h) {
+        const int e = h >> 10 & 31;
+        const float m = static_cast<float>(h & 1023) / 1024;
+        const float v = e == 0 ? m / 16384 : std::ldexp(1 + m, e - 15);
+        return h & 0x8000 || e == 31 ? 0.f : v;
+    };
+    const auto byte = [](float v) { return static_cast<uint8_t>(std::lround(std::min(std::max(v, 0.f), 1.f) * 255)); };
+    for (uint32_t y = 0; y < altura; ++y) {
+        const uint8_t* l = p + y * passo;
+        uint8_t* s = i.px.data() + static_cast<size_t>(y) * largura * 4;
+        for (uint32_t x = 0; x < largura; ++x, s += 4) {
+            if (meio) {
+                for (int c = 0; c < 3; ++c) s[2 - c] = byte(de_meio(quadro_gravado::ler_em<uint16_t>(l, static_cast<size_t>(x) * 8 + static_cast<size_t>(c) * 2)));
+            } else if (real) {
+                s[0] = s[1] = s[2] = byte(quadro_gravado::ler_em<float>(l, static_cast<size_t>(x) * 4));
+            } else if (cinco) {
+                const uint16_t v = quadro_gravado::ler_em<uint16_t>(l, static_cast<size_t>(x) * 2);
+                s[0] = static_cast<uint8_t>((v & 31) * 255 / 31);
+                s[1] = static_cast<uint8_t>((v >> 5 & 63) * 255 / 63);
+                s[2] = static_cast<uint8_t>((v >> 11) * 255 / 31);
+            } else {
+                const uint32_t v = quadro_gravado::ler_em<uint32_t>(l, static_cast<size_t>(x) * 4);
+                if (oito || invertido) {
+                    for (int c = 0; c < 3; ++c) s[oito ? c : 2 - c] = static_cast<uint8_t>(v >> (c * 8));
+                } else {
+                    for (int c = 0; c < 3; ++c) s[dez ? c : 2 - c] = static_cast<uint8_t>(v >> (c * 10 + 2));
+                }
+            }
+            s[3] = 255;
+        }
+    }
+    return i;
+}
+
 Diferenca comparar(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, std::vector<uint8_t>* mapa) {
     Diferenca d;
     if (a.empty() || a.size() != b.size()) return d;
@@ -124,6 +169,23 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
         }
         t += "  E o maximo que da para ganhar pulando essas etapas; atualizar um quadro sim, outro nao, da a metade.\r\n";
         t += "  A logica do jogo que prepara esses desenhos nao esta aqui, e a camada nao consegue pular ela.\r\n";
+    }
+
+    if (r.motor.tentou) {
+        t += "\r\nO motor proprio (Vulkan direto, sem Direct3D)\r\n";
+        if (!r.motor.erro.empty()) {
+            t += "  nao desenhou: " + r.motor.erro + "\r\n";
+        } else {
+            t += imagem("com a do jogo", r.motor.com_o_jogo);
+            t += imagem("com a repetida pelo Direct3D 9", r.motor.com_o_d3d9);
+            t += "                                       processador     placa     total\r\n";
+            t += tempo("pelo Direct3D 9", r.motor.d3d9);
+            t += tempo("pelo motor proprio", r.motor.motor);
+            t += "  Medidos alternados. No motor, o processador inclui todo o trabalho. No Direct3D 9 pelo DXVK, uma\r\n";
+            t += "  parte vai para outra thread e nao aparece aqui: por isso, compare tambem o total.\r\n";
+            t += linha("  %u desenhos, %u etapas, %u pipelines", r.motor.desenhos, r.motor.etapas, r.motor.pipelines);
+            for (const std::string& p : r.motor.problemas) t += "  FALTA NO MOTOR: " + p + "\r\n";
+        }
     }
 
     uint32_t todos = 0, repetidos = 0, desenhos = 0;

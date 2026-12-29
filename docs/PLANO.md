@@ -92,7 +92,11 @@ Aquela medição também muda a ordem do trabalho. O quadro da rua inteiro, repe
 4. **Várias threads** gravando comandos, que é o que o Direct3D 9 não deixa fazer.
 5. **Dentro do jogo**, atrás de uma opção, com o caminho atual como reserva.
 
-Aquela medição também muda a ordem do trabalho. O quadro da rua inteiro, repetido no mesmo PC sem o jogo, usa 2,5 ms de processador na thread que desenha; no jogo, um quadro ali leva 29 ms. A maior parte desse tempo não parece ser dos desenhos (são lugares diferentes, então é uma estimativa). A 1.5.0 mede quem usa o processador, para saber se é a thread que desenha, outra thread do jogo ou outro programa.
+O começo entrou na 1.6.0, na pasta `motor`: os passos 1, 2 e 3 para quadros gravados. Os quatro quadros do jogo têm 689 shaders, todos do modelo 3, e todos passam pelo tradutor e pelo validador do SPIR-V. Cada quadro sai inteiro, sem reclamação da camada de conferência do Vulkan. Numa placa simulada, os pontos até 2/255 da imagem do jogo foram 97,6%, 97,0%, 84,1% e 98,8%; o DXVK, na mesma placa simulada, deu 98,1%, 97,9%, 91,1% e 99,2%. O quadro do carro é o mais distante, com a diferença em bordas e arredondamentos. Falta a placa de verdade: o **Repetir quadro** mede os dois caminhos alternados.
+
+Uma lição: o motor primeiro saiu mais claro que o jogo. Quando o vértice já vem em pontos da tela, o Direct3D 9 ignora o shader de vértices ligado, e o jogo faz isso em passagens de tela cheia. O motor rodava o shader, e elas não pintavam nada.
+
+Uma medição no jogo (29/12/2026, versão 1.5.0, Vulkan, 1920x1080, sem efeitos) ajuda a dizer o que o motor precisa atacar: 40 FPS, espera de 0,01 ms na entrega, a thread que desenha trabalhando 89% do tempo e a `dxvk-cs`, que transforma os pedidos em Vulkan, 90% de um núcleo. As duas estão quase cheias ao mesmo tempo. Trocar só a parte do DXVK não basta se a lógica do jogo continuar segurando a primeira; por isso o ganho só vai ser prometido depois de medido.
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 

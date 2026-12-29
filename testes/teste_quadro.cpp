@@ -340,6 +340,14 @@ TESTE("quadro: o relatorio conta os pedidos, as etapas e o que faltou") {
     r.problemas = {"nao criou"};
     r.base_dos_cortes = {2, 17, 18, 5};
     r.cortes = {{"todas as de 256x256 R32F", 3000, {1.5, 15, 16, 5}, comparar({1, 2, 3, 4}, {1, 2, 3, 4}, nullptr)}};
+    EXIGE(!contem(relatorio(g, r), "motor proprio"));
+    r.motor.tentou = true;
+    r.motor.erro = "sem Vulkan";
+    EXIGE(contem(relatorio(g, r), "nao desenhou: sem Vulkan"));
+    r.motor.erro.clear();
+    r.motor.motor = {1.25, 15, 16, 7};
+    r.motor.problemas = {"um cubo"};
+    EXIGE(contem(relatorio(g, r), "    1.25") && contem(relatorio(g, r), "FALTA NO MOTOR: um cubo"));
     const std::string t = relatorio(g, r);
     EXIGE(t.rfind("IMAGEM: SEM COMPARACAO\r\nQUADRO: 10.00 ms no processador\r\n", 0) == 0);
     EXIGE(contem(t, "Os pedidos: 3, sendo 2 desenhos. Repetidos a toa: 0") && contem(t, "-10.0%") && contem(t, "algo (3)") && contem(t, "nao criou"));

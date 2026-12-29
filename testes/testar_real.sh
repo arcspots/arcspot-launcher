@@ -3,7 +3,8 @@
 # Direct3D 9 de verdade, no Linux ou no WSL: o do Wine e, se vier o caminho da d3d9.dll de 32 bits do
 # DXVK, também ele, que é o que o FusionFix usa no modo Vulkan. Não precisa de placa de vídeo.
 #   sudo dpkg --add-architecture i386 && sudo apt update
-#   sudo apt install g++-mingw-w64-i686 wine wine32:i386 libgl1:i386 mesa-vulkan-drivers:i386 xvfb
+#   sudo apt install g++-mingw-w64-i686 wine wine32:i386 libgl1:i386 mesa-vulkan-drivers:i386 xvfb \
+#       g++ mesa-vulkan-drivers vulkan-validationlayers
 #   testes/testar_real.sh [caminho/x32/d3d9.dll]
 set -euo pipefail
 dxvk=${1:+$(realpath "$1")}
@@ -22,11 +23,13 @@ echo "Compilando para o Windows, em 32 bits"
 opcoes=(-std=c++17 -O2 -Wall -Wextra -Werror -DNOMINMAX -DWIN32_LEAN_AND_MEAN -static)
 i686-w64-mingw32-g++ "${opcoes[@]}" -shared -I testes/real/sem_efeitos camada/*.cpp -o "$saida/z_arcspot.asi" -luser32 &
 p1=$!
-i686-w64-mingw32-g++ "${opcoes[@]}" -DUNICODE -municode repetidor/*.cpp -o "$saida/ArcspotRepetir.exe" -lole32 -lwindowscodecs -luuid -luser32 &
+i686-w64-mingw32-g++ "${opcoes[@]}" -DUNICODE -municode repetidor/*.cpp motor/*.cpp -o "$saida/ArcspotRepetir.exe" -lole32 -lwindowscodecs -luuid -luser32 &
 p2=$!
 i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/jogo.cpp -o "$saida/jogo.exe" -ld3d9 -luser32 &
 p3=$!
-wait $p1; wait $p2; wait $p3
+g++ -std=c++17 -O2 -Wall -Wextra -Werror motor/*.cpp repetidor/leitura.cpp repetidor/relatorio.cpp testes/motor.cpp -o "$saida/motor" -ldl &
+p4=$!
+wait $p1; wait $p2; wait $p3; wait $p4
 echo "  ok"
 
 exec 9<>"$saida/numero"
@@ -59,7 +62,8 @@ conferir() {  # nome, de onde vem a d3d9.dll (b: do Wine, n: ao lado do jogo)
     [ -n "$com" ] && [ "$com" = "$sem" ] || falhou "gravar mudou a imagem do jogo ($com / $sem)" ""
     echo "  gravar nao mudou nada nos quadros seguintes do jogo"
     (cd "$pasta" && no_wine "$2" ArcspotRepetir.exe arcspot/quadro.arcq -vezes 5 >/dev/null) || falhou "a repeticao" "$pasta/arcspot/quadro.txt"
-    [ "$(grep -c ' IDENTICA: ' "$pasta/arcspot/quadro.txt")" = 3 ] || falhou "a imagem nao e identica" "$pasta/arcspot/quadro.txt"
+    # As tres linhas de "A imagem"; o motor proprio vem depois, com a exigencia dele.
+    [ "$(sed '/^O motor proprio/,$d' "$pasta/arcspot/quadro.txt" | grep -c ' IDENTICA: ')" = 3 ] || falhou "a imagem nao e identica" "$pasta/arcspot/quadro.txt"
     ! grep -q "nao deu para repetir" "$pasta/arcspot/quadro.txt" || falhou "algo ficou de fora" "$pasta/arcspot/quadro.txt"
     [ "$(tr -d '\r' <"$pasta/arcspot/quadro.txt" | sed -n '/nao conseguiu guardar/,$p' | sed 1d)" = "" ] ||
         falhou "a gravacao avisou de algo novo" "$pasta/arcspot/quadro.txt"
@@ -67,6 +71,18 @@ conferir() {  # nome, de onde vem a d3d9.dll (b: do Wine, n: ao lado do jogo)
         [ "$(head -c 4 "$pasta/arcspot/$f" | tail -c 3)" = PNG ] || falhou "$f nao saiu" ""
     done
     echo "  a imagem repetida e identica a do jogo, tambem sem os pedidos repetidos"
+    conferir_motor "$pasta" "$1"
+}
+
+# O motor próprio, no mesmo quadro: dentro do ArcspotRepetir, em 32 bits, e com a camada de conferência do Vulkan,
+# que só existe em 64. O Direct3D do Wine arredonda diferente; a comparação ponto por ponto é com o DXVK.
+conferir_motor() {
+    local texto=$1/arcspot/quadro.txt minimo=0
+    [ "$2" != DXVK ] || minimo=99
+    grep -q "^O motor proprio" "$texto" && ! grep -q "nao desenhou\|FALTA NO MOTOR" "$texto" || falhou "o motor proprio" "$texto"
+    [ "$(head -c 4 "$1/arcspot/quadro_motor.png" | tail -c 3)" = PNG ] || falhou "quadro_motor.png nao saiu" ""
+    timeout 120 "$saida/motor" "$1/arcspot/quadro.arcq" -validar -vezes 2 -minimo $minimo >"$1/motor.txt" || falhou "o motor com a camada de conferencia" "$1/motor.txt"
+    echo "  motor proprio: $(tail -n 1 "$1/motor.txt")"
 }
 
 conferir Wine b

@@ -8,21 +8,9 @@
 #include <vector>
 
 #include "leitura.h"
+#include "relatorio.h"
 
 namespace arc {
-
-struct Tempo {
-    double cpu_ms = 0;    // fazer todos os pedidos
-    double placa_ms = -1; // da primeira à última marca da placa; negativo se ela não informa
-    double total_ms = 0;  // do primeiro pedido até a placa terminar
-};
-
-struct Imagem32 {  // B, G, R, X
-    uint32_t largura = 0, altura = 0;
-    std::vector<uint8_t> px;
-    bool vazia() const { return px.empty(); }
-};
-Imagem32 abrir_pontos(uint32_t largura, uint32_t altura, uint32_t formato, const uint8_t* p, size_t passo);
 
 class Repetidor {
 public:

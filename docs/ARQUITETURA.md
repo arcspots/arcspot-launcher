@@ -52,6 +52,21 @@ O launcher e a camada só se falam por arquivos na pasta `arcspot` do jogo. O la
 
 O formato, a prova de que a imagem é a mesma e os limites estão no [plano técnico](PLANO.md).
 
+## O motor próprio
+
+A pasta `motor` desenha o mesmo `quadro.arcq` direto no Vulkan. Roda dentro do `ArcspotRepetir.exe`, alternado com o Direct3D 9, e também sozinha no Linux (`testes/motor.cpp`).
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `spirv.h` | Escrever um módulo SPIR-V |
+| `tradutor.h/.cpp` | Do código de shader do Direct3D 9 para SPIR-V. Sem Vulkan |
+| `fixa.h/.cpp` | Transformar os desenhos sem shader em shaders comuns. Sem Vulkan |
+| `formatos.h/.cpp` | Os nomes de um lado e do outro: formatos, misturas, comparações |
+| `placa.h/.cpp` | Abrir o Vulkan do driver, guardar memória, criar buffers e imagens |
+| `motor.h/.cpp` | Guardar o estado como o Direct3D 9, montar os pipelines e gravar os comandos |
+
+As funções do Vulkan são buscadas no driver em tempo de execução: compilar não pede o SDK, e um PC sem Vulkan recebe um aviso.
+
 ## O analisador
 
 `arcspot-analisar.exe`, em Rust, abre o mesmo `quadro.arcq` sem desenhar nada. Mostra o que cada etapa pede e quem usa o resultado dela. É separado do `compilar.bat`: os detalhes estão no [README dele](../analisador/README.md).

@@ -1,7 +1,6 @@
 #include "repetir.h"
 
 #include <algorithm>
-#include <cmath>
 
 namespace arc {
 
@@ -34,51 +33,6 @@ bool e_alvo(const Recurso& r) { return (r.uso & D3DUSAGE_RENDERTARGET) || r.clas
 bool e_profundidade(const Recurso& r) { return (r.uso & D3DUSAGE_DEPTHSTENCIL) || r.classe == kProfundidade; }
 
 }  // namespace
-
-Imagem32 abrir_pontos(uint32_t largura, uint32_t altura, uint32_t formato, const uint8_t* p, size_t passo) {
-    Imagem32 i;
-    const bool oito = formato == D3DFMT_A8R8G8B8 || formato == D3DFMT_X8R8G8B8;
-    const bool dez = formato == D3DFMT_A2R10G10B10, dez_invertido = formato == D3DFMT_A2B10G10R10, cinco = formato == D3DFMT_R5G6B5;
-    const bool invertido = formato == D3DFMT_A8B8G8R8 || formato == D3DFMT_X8B8G8R8;
-    const bool real = formato == D3DFMT_R32F, meio = formato == D3DFMT_A16B16G16R16F;
-    if (!oito && !dez && !dez_invertido && !cinco && !invertido && !real && !meio) return i;
-    i.largura = largura;
-    i.altura = altura;
-    i.px.resize(static_cast<size_t>(largura) * altura * 4);
-    // Um float de 16 bits, só o bastante para mostrar na tela.
-    const auto de_meio = [](uint16_t h) {
-        const int e = h >> 10 & 31;
-        const float m = static_cast<float>(h & 1023) / 1024;
-        const float v = e == 0 ? m / 16384 : std::ldexp(1 + m, e - 15);
-        return h & 0x8000 || e == 31 ? 0.f : v;
-    };
-    const auto byte = [](float v) { return static_cast<uint8_t>(std::lround(std::min(std::max(v, 0.f), 1.f) * 255)); };
-    for (uint32_t y = 0; y < altura; ++y) {
-        const uint8_t* l = p + y * passo;
-        uint8_t* s = i.px.data() + static_cast<size_t>(y) * largura * 4;
-        for (uint32_t x = 0; x < largura; ++x, s += 4) {
-            if (meio) {
-                for (int c = 0; c < 3; ++c) s[2 - c] = byte(de_meio(ler_em<uint16_t>(l, static_cast<size_t>(x) * 8 + static_cast<size_t>(c) * 2)));
-            } else if (real) {
-                s[0] = s[1] = s[2] = byte(ler_em<float>(l, static_cast<size_t>(x) * 4));
-            } else if (cinco) {
-                const uint16_t v = ler_em<uint16_t>(l, static_cast<size_t>(x) * 2);
-                s[0] = static_cast<uint8_t>((v & 31) * 255 / 31);
-                s[1] = static_cast<uint8_t>((v >> 5 & 63) * 255 / 63);
-                s[2] = static_cast<uint8_t>((v >> 11) * 255 / 31);
-            } else {
-                const uint32_t v = ler_em<uint32_t>(l, static_cast<size_t>(x) * 4);
-                if (oito || invertido) {
-                    for (int c = 0; c < 3; ++c) s[oito ? c : 2 - c] = static_cast<uint8_t>(v >> (c * 8));
-                } else {
-                    for (int c = 0; c < 3; ++c) s[dez ? c : 2 - c] = static_cast<uint8_t>(v >> (c * 10 + 2));
-                }
-            }
-            s[3] = 255;
-        }
-    }
-    return i;
-}
 
 void Repetidor::problema(const std::string& t) {
     if (std::find(problemas_.begin(), problemas_.end(), t) == problemas_.end()) problemas_.push_back(t);

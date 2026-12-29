@@ -124,6 +124,7 @@ O resultado sai na pasta `arcspot`:
 - **`quadro.txt`:** se a imagem saiu igual à do jogo, quanto tempo o quadro leva no processador e na placa, e quantos pedidos não mudam nada.
 - **`quadro_jogo.png` e `quadro_repetido.png`:** a imagem do jogo e a redesenhada.
 - **`quadro_diferenca.png`:** preta onde as duas são iguais.
+- **`quadro_motor.png`:** o mesmo quadro desenhado pelo motor próprio, direto no Vulkan. A parte **O motor proprio** do `quadro.txt` compara a imagem e o tempo dele com os do Direct3D 9.
 
 | Imagem | Quer dizer |
 |---|---|

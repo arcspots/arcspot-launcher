@@ -1,8 +1,12 @@
 # ARCSPOT Launcher
 
-A graphics layer, frame profiler, frame capture tool and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++, C# and Rust.
+[![CI](https://github.com/arcspots/arcspot-launcher/actions/workflows/ci.yml/badge.svg)](https://github.com/arcspots/arcspot-launcher/actions) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The layer sits between the game and Direct3D 9. It measures every frame on the CPU and the GPU, works out which one is holding the frame rate back, and draws its own overlay, menu and image effects inside the game.
+A graphics layer, frame profiler, frame capture tool, Vulkan renderer and launcher for **GTA IV** (Complete Edition, Steam), written from scratch in C++, C# and Rust.
+
+The layer sits between the game and Direct3D 9. It measures every frame on the CPU and the GPU, works out which one is holding the frame rate back, and draws its own overlay, menu and image effects inside the game. It can also save a whole frame and redraw it without the game, and that is the road to the current goal: **a renderer of its own, straight on Vulkan**.
+
+**Contents:** [Where the project is](#where-the-project-is) · [The own Vulkan renderer](#the-own-vulkan-renderer) · [What it does](#what-it-does) · [How it works](#how-it-works) · [What was measured](#what-was-measured) · [Build and run](#build-and-run) · [Tests](#tests) · [Code map](#code-map)
 
 | Effects off | Effects on (70, 40, 10, 5) |
 |---|---|
@@ -10,20 +14,116 @@ The layer sits between the game and Direct3D 9. It measures every frame on the C
 
 In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 1.4.0 on the right. Effects on: sharpness 70, brightness 40, contrast 10, saturation 5. The shots come from different sessions, with different traffic and options turned on, so they compare the look, not the speed. The layer's own GPU timer puts the effects at 0.39 ms per frame. The readout in the top corner is MSI Afterburner, which isn't part of this project.
 
+## Where the project is
+
+Current version: **1.6.0**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
+
+| Milestone | State | What it gives |
+|---|---|---|
+| **1.0** Record and replay a frame | Done, confirmed in the game | A frame that can be redrawn and timed without the game, with a pixel-by-pixel check |
+| **2.0** Less work per frame | Measured, mostly decided | Which draws can be skipped, and what that is worth in milliseconds |
+| **3.0** Own Vulkan renderer | **In progress, step 1 of 3 built** | Draws captured frames with no Direct3D in the path |
+| **4.0** New graphics | Planned | Better shadows and temporal upscaling, on top of 3.0 |
+
+What has been confirmed, and where:
+
+| Part | Evidence |
+|---|---|
+| Overlay, effects, X-ray and timeline | Used in the game |
+| Frame capture and replay | A street frame (6,706 draws, 41,112 calls) replayed outside the game on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
+| Own Vulkan renderer | Four frames captured in the game drawn on a software GPU, with no validation errors. Not yet run on a real graphics card |
+| Bottleneck diagnosis | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
+| Skipping the water reflection | Same image in two captured frames. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
+| Skipping shadow draws that paint nothing | Same image in three captured frames, up to rounding. In the game, at 33 FPS and limited by the CPU: no gain, so it stays off by default |
+| Frame analyzer | Size, format, draws and calls of every pass match the C++ reader. Used on the game's PC |
+| Resolution scaling | Passes the automated tests; not yet confirmed in the game |
+
+## The own Vulkan renderer
+
+Today the game's Direct3D 9 calls become Vulkan through [DXVK](https://github.com/doitsujin/dxvk), which FusionFix ships. The goal of 3.0 is to do that work here, knowing exactly what GTA IV asks for. A captured frame is the test bench: the image the game produced is stored next to the calls that made it.
+
+```mermaid
+flowchart LR
+    Q["quadro.arcq<br/>one captured frame"] --> D["Direct3D 9 replay<br/>through DXVK"]
+    Q --> T["Shader translator<br/>D3D9 bytecode to SPIR-V"]
+    Q --> E["State, textures, targets"]
+    T --> V["Own renderer<br/>Vulkan 1.3"]
+    E --> V
+    D --> C["Compare images,<br/>time both"]
+    V --> C
+    Q -- "the game's own image" --> C
+```
+
+| Step | State |
+|---|---|
+| 1. Draw a captured frame straight on Vulkan | Built in 1.6.0. Next: run it on the game's PC, compare and time it there |
+| 2. Record commands on several threads | Next |
+| 3. Run live inside the game, as an option, with today's path as the fallback | Later |
+
+What step 1 already does:
+
+- **Translates every shader in the four captured frames:** 689 of 689, all shader model 3, written straight to SPIR-V with no outside compiler and all accepted by `spirv-val`.
+- **Draws the whole frame:** up to 9,505 draws, four render targets at once, instancing, stencil, alpha test, clip planes, and the old draws that have no shader.
+- **Says what it can't do.** An unknown instruction, format or state is reported by name instead of drawn wrong in silence.
+
+Points within 2/255 of the image the game produced, both paths on the same software GPU (Mesa llvmpipe), which rounds differently from the GTX 1050 that made the originals:
+
+| Captured frame | Draws | Through DXVK | Own renderer |
+|---|---|---|---|
+| Stairwell | 532 | 98.1% | 97.6% |
+| Street | 6,706 | 97.9% | 97.0% |
+| Car by the sea | 2,415 | 91.1% | 84.1% |
+| Heavy street | 9,505 | 99.2% | 98.8% |
+
+There is no speed claim here yet: a software GPU can't answer that. **Repetir quadro** in the launcher now runs both paths in turns and writes both times, so the answer will come from the real card.
+
 ## What it does
 
-- **Overlay:** FPS, 1% low, frame time, time spent waiting in `Present`, and the layer's own cost.
-- **Benchmark recording:** one key starts and stops a run. Results go to CSV with the mods, graphics API and resolution used, plus a report of which game threads and other programs used the CPU.
-- **API X-ray:** counts the game's calls to the 134 Direct3D 9 device functions and times 39 of them. When it is off, the game uses a function table with no counters in it.
-- **Frame timeline:** records up to 300 frames or 5 seconds, pass by pass, on the CPU and the GPU, and opens in [Perfetto](https://ui.perfetto.dev).
-- **Frame capture and replay:** saves one whole frame (commands, textures, buffers, shaders and the state left by earlier frames), redraws it outside the game, compares the image pixel by pixel and times it over and over.
-- **Frame analysis:** a separate Rust tool reads a captured frame in well under a second and writes a page with the draws and triangles of each pass, what each pass reads, who uses its output, and which passes nobody uses.
-- **Bottleneck diagnosis:** reads the timeline and reports whether the GPU, the CPU or the display is the limit, or says it can't tell.
-- **Image effects:** sharpness, brightness, contrast and saturation in a single HLSL pass.
-- **Resolution scaling:** the game renders at a lower resolution and the layer upscales it with a Catmull-Rom filter.
-- **Launcher:** finds the game, turns mods on and off, and lists past measurements.
+**In the game**
 
-## One frame, replayed
+| | |
+|---|---|
+| Overlay | FPS, 1% low, frame time, time spent waiting in `Present`, and the layer's own cost |
+| Benchmark recording | One key starts and stops a run. Results go to CSV with the mods, graphics API and resolution used, plus which game threads and other programs used the CPU |
+| API X-ray | Counts the calls to the 134 Direct3D 9 device functions and times 39 of them. When it is off, the game uses a function table with no counters in it |
+| Frame timeline | Up to 300 frames or 5 seconds, pass by pass, on the CPU and the GPU. Opens in [Perfetto](https://ui.perfetto.dev) |
+| Bottleneck diagnosis | Reads the timeline and says whether the GPU, the CPU or the display is the limit, or that it can't tell |
+| Image effects | Sharpness, brightness, contrast and saturation in a single HLSL pass |
+| Resolution scaling | The game renders smaller and the layer upscales it with a Catmull-Rom filter |
+
+**Outside the game**
+
+| | |
+|---|---|
+| Frame replay | Redraws a captured frame (commands, textures, buffers, shaders and earlier state), compares it pixel by pixel and times it over and over, on Direct3D 9 and on the own renderer |
+| Frame analysis | A Rust tool that writes a page with the draws and triangles of each pass, what it reads, who uses its output, and which passes nobody uses |
+| Launcher | Finds the game, turns mods on and off, and lists past measurements |
+
+## How it works
+
+```mermaid
+flowchart LR
+    L["ArcspotLauncher.exe<br/>C#"] -- installs --> A
+    G["GTAIV.exe"] -- Direct3D 9 calls --> A["z_arcspot.asi<br/>C++, 32-bit"]
+    A --> F["FusionFix d3d9.dll"]
+    F --> D["Direct3D 9 or Vulkan"]
+    A -- "benchmark CSV" --> L
+    A -- "quadro.arcq" --> R["ArcspotRepetir.exe<br/>replay, compare, time"]
+    R --> D3["Direct3D 9 replay"]
+    R --> V["Own Vulkan renderer"]
+    A -- "quadro.arcq" --> N["arcspot-analisar.exe<br/>Rust, pass graph"]
+```
+
+- **A private wrapper object instead of a shared vtable hook.** An early version patched the function table that every device in the process shares. Another program hooked it too, and the two called each other until the stack ran out. Now only the game sees the layer's object.
+- **Generated thunks.** Five device functions are handled by the layer. The rest go through 19-byte x86 stubs generated at startup.
+- **Leave the game's state alone.** The overlay is copied without touching any render state. The effects save, change and restore only what they need.
+- **A replay has to prove itself.** The capture stores the image the game produced. Timings only count if the replayed image matches it, and the replay also has to give the same image on its first and last pass.
+- **Never stall for the GPU timer.** Timestamp queries rotate through four slots and are read a few frames later.
+- **Fail open.** If an effect or the scaler fails, the game carries on with its own image and the reason goes to a log.
+
+## What was measured
+
+### One frame, replayed
 
 A street frame captured in the game and redrawn 268 times without it, on the same GTX 1050 and the same DXVK build that the game uses:
 
@@ -34,7 +134,7 @@ A street frame captured in the game and redrawn 268 times without it, on the sam
 
 The replayed image is identical to the game's, pixel for pixel. The replayer can also leave out whole passes and measure what they cost: without the 1,161 draws of the small water reflection map, not a single pixel of this frame changes by more than 1/255, and the frame takes 1.77 ms less (10%). Two things follow. Removing redundant calls is not worth it: 3.7% of the calls, 0.08 ms. And this frame keeps the GPU side busy for about 17 ms even without any game logic, so lowering the CPU cost alone would not raise the frame rate much here.
 
-## When the profiler blamed the wrong processor
+### When the profiler blamed the wrong processor
 
 Version 0.8.0 looked at a real recording (1920x1080, Vulkan, GTX 1050) and said: *GPU-bound, the CPU has headroom*. The data said otherwise.
 
@@ -50,25 +150,27 @@ Version 0.8.1 estimates the GPU time without those waits. When both sides look f
 
 The rule was tuned on only three recordings, so its threshold is a reasonable guess, not a proven constant. Excerpts of all three are in [`testes/dados`](testes/dados) and run as regression tests. The full story, with six other bugs, is in [DEFEITOS.md](docs/DEFEITOS.md) (Portuguese).
 
-## How it works
+### Who uses the CPU
 
-```mermaid
-flowchart LR
-    L["ArcspotLauncher.exe<br/>C#"] -- installs --> A
-    G["GTAIV.exe"] -- Direct3D 9 calls --> A["z_arcspot.asi<br/>C++, 32-bit"]
-    A --> F["FusionFix d3d9.dll"]
-    F --> D["Direct3D 9 or Vulkan"]
-    A -- "benchmark CSV" --> L
-    A -- "quadro.arcq" --> R["ArcspotRepetir.exe<br/>replay, compare, time"]
-    A -- "quadro.arcq" --> N["arcspot-analisar.exe<br/>Rust, pass graph"]
-```
+Since 1.5.0, a benchmark recording also says which threads and programs used the CPU. In the game at 1920x1080 on Vulkan, effects off, 38.6 seconds at 40 FPS:
 
-- **A private wrapper object instead of a shared vtable hook.** An early version patched the function table that every device in the process shares. Another program hooked it too, and the two called each other until the stack ran out. Now only the game sees the layer's object.
-- **Generated thunks.** Five device functions are handled by the layer. The rest go through 19-byte x86 stubs generated at startup.
-- **Leave the game's state alone.** The overlay is copied without touching any render state. The effects save, change and restore only what they need.
-- **A replay has to prove itself.** The capture stores the image the game produced. Timings only count if the replayed image matches it, and the replay also has to give the same image on its first and last pass.
-- **Never stall for the GPU timer.** Timestamp queries rotate through four slots and are read a few frames later.
-- **Fail open.** If an effect or the scaler fails, the game carries on with its own image and the reason goes to a log.
+| | |
+|---|---|
+| Time waiting in `Present` | 0.01 ms per frame: the display and the GPU queue were not holding it |
+| Game thread that draws | busy 89% of the time |
+| DXVK thread that turns calls into Vulkan (`dxvk-cs`) | 90% of one core |
+
+Two threads are nearly full at once, one on each side of the Direct3D 9 calls. The own renderer can only take work off the second one and off the cost of each call, so any gain has to be measured before it is claimed.
+
+## Build and run
+
+You need Windows, Visual Studio with "Desktop development with C++", GTA IV on Steam and [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
+
+1. Run `compilar.bat`. The output goes to `pronto`.
+2. In the launcher, turn on **Painel de FPS e efeitos** and click **JOGAR**.
+3. In the game, **F8** toggles the overlay, **F7** opens the menu and **F9** starts and stops a benchmark.
+
+Single-player only: the launcher refuses a folder that contains the `GTRFClient.asi` multiplayer client. No game code or assets are bundled, and no game files are replaced.
 
 ## Tests
 
@@ -79,7 +181,9 @@ sudo apt install g++-multilib mono-mcs mono-runtime glslang-tools
 testes/testar.sh
 ```
 
-A second suite uses real Direct3D 9 implementations: a small game is captured and replayed under Wine and under [DXVK](https://github.com/doitsujin/dxvk), and the images must be identical.
+`testar.sh` also checks the shader translator: hand-written shaders, with every bit flipped in turn, and `spirv-val` on the result.
+
+A second suite uses real Direct3D 9 implementations: a small game is captured and replayed under Wine and under [DXVK](https://github.com/doitsujin/dxvk), and the images must be identical. The same frame then goes through the own renderer with the Vulkan validation layer on: it must be silent, and at least 99% of the points must be within 2/255.
 
 ```bash
 testes/testar_real.sh [path to DXVK's 32-bit d3d9.dll]
@@ -93,39 +197,6 @@ cd analisador && cargo test
 
 CI runs all of them, the first two on Linux, builds the 32-bit binaries on Windows and keeps them as a download on each run.
 
-## Status
-
-Current version: **1.5.0**.
-
-| | |
-|---|---|
-| Overlay, effects, X-ray and timeline | Used in the game |
-| Frame capture and replay (1.0.2) | Confirmed in the game: a street frame (6,706 draws, 41,112 calls) replayed outside it on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
-| Capture test program | Identical images on Wine and DXVK, up to 9,525 draws |
-| Corrected diagnosis (0.8.1) | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
-| Skipping the water reflection (1.2.0) | Two frames captured in the game, replayed through the layer: same image, and 1,159 of 6,706 draws skipped when no water is visible. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
-| Skipping shadow draws that paint nothing (1.3.1) | Three captured frames, replayed through the layer: images equal up to rounding, with 1,220 of 3,103, 251 of 1,092 and 1,510 of 6,107 shadow draws skipped. Not yet measured in the game |
-| Frame analyzer (Rust) | Three frames captured in the game: size, format, draws and calls of every pass match what the C++ replayer reads |
-| Resolution scaling | Passes the automated tests; not yet confirmed in the game |
-
-## Build and run
-
-You need Windows, Visual Studio with "Desktop development with C++", GTA IV on Steam and [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
-
-1. Run `compilar.bat`. The output goes to `pronto`.
-2. In the launcher, turn on **Painel de FPS e efeitos** and click **JOGAR**.
-3. In the game, **F8** toggles the overlay, **F7** opens the menu and **F9** starts and stops a benchmark.
-
-Single-player only: the launcher refuses a folder that contains the `GTRFClient.asi` multiplayer client. No game code or assets are bundled, and no game files are replaced.
-
-## Roadmap
-
-1. **Draw optimization:** a captured street frame shows redundant commands (3.7%) and identical draws (2.4%) are not worth chasing. About half of its draws go to four 256x256 shadow maps, so shadows matter: draws whose bounding box misses the map can be skipped (off by default), and what is left there comes next. The water reflection is already skipped when an occlusion query says no water is visible (off by default).
-2. **Own renderer:** translate Direct3D 9 to Vulkan, first on a captured frame and then live.
-3. **New graphics:** better shadows and temporal upscaling.
-
-Only the reflection step of the first item is built. The details are in the [technical plan](docs/PLANO.md) (Portuguese).
-
 ## Code map
 
 The code, comments and in-game text are in Portuguese.
@@ -133,14 +204,14 @@ The code, comments and in-game text are in Portuguese.
 | Folder | Contents |
 |---|---|
 | [`camada`](camada) | The graphics layer (C++17, HLSL) |
-| [`repetidor`](repetidor) | The frame replayer (C++17) |
+| [`repetidor`](repetidor) | The frame replayer on Direct3D 9, and the report (C++17) |
+| [`motor`](motor) | The own Vulkan renderer: shader translator, SPIR-V writer, state and memory (C++17) |
 | [`analisador`](analisador) | The frame analyzer (Rust) |
 | [`launcher`](launcher) | The launcher (C#, Windows Forms) |
 | [`testes`](testes) | Tests, the fake Direct3D 9 device and recorded data |
-| [`docs`](docs) | [Manual](docs/MANUAL.md), [architecture](docs/ARQUITETURA.md), [technical plan](docs/PLANO.md) and [bugs and lessons](docs/DEFEITOS.md) |
-
-Version history: [MUDANCAS.md](MUDANCAS.md).
+| [`terceiros`](terceiros) | The Khronos Vulkan headers, the only third-party code here |
+| [`docs`](docs) | [Manual](docs/MANUAL.md), [architecture](docs/ARQUITETURA.md), [technical plan](docs/PLANO.md) and [bugs and lessons](docs/DEFEITOS.md), in Portuguese |
 
 ## License
 
-Released under the [MIT License](LICENSE). GTA IV belongs to Rockstar Games and Take-Two Interactive; this project is not affiliated with them.
+Released under the [MIT License](LICENSE). The Vulkan headers in `terceiros/vulkan` are from Khronos, under the [Apache License 2.0](terceiros/vulkan/LICENSE.txt). GTA IV belongs to Rockstar Games and Take-Two Interactive; this project is not affiliated with them.

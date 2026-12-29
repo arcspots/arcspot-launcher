@@ -1,5 +1,12 @@
 # Mudanças
 
+## 1.6.0
+
+- Começo do motor próprio (3.0): o **Repetir quadro** agora também desenha o quadro gravado direto no Vulkan, sem Direct3D no caminho. O `quadro.txt` ganha a parte **O motor proprio**, com a imagem comparada e o tempo dos dois caminhos, medidos alternados. A imagem dele fica em `quadro_motor.png`.
+- Precisa de uma placa com Vulkan 1.3 e driver atualizado. Sem isso, o resto do **Repetir quadro** funciona igual, e o `quadro.txt` diz o motivo.
+- Ainda é só fora do jogo: dentro dele nada muda.
+- README reorganizado, com o estado de cada parte e o caminho até o Vulkan próprio.
+
 ## 1.5.0
 
 - O F9 também diz quem usou o processador durante a medição: quanto o jogo e os outros programas ocuparam, quanto a thread que desenha trabalhou e quais outras threads do jogo pesam. O resumo vai para o `camada.log`, e a lista inteira para o `processador.txt`.

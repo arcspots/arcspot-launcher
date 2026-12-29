@@ -21,9 +21,9 @@ for f in "${camada[@]}"; do
 done
 echo "  sim"
 
-echo "O repetidor tambem"
-for f in ../repetidor/*.cpp; do
-    grep -q "repetidor\\\\$(basename "$f")" ../compilar.bat || { echo "  FALTA $(basename "$f") no compilar.bat"; exit 1; }
+echo "O repetidor e o motor tambem"
+for f in ../repetidor/*.cpp ../motor/*.cpp; do
+    grep -q "$(basename "$(dirname "$f")")\\\\$(basename "$f")" ../compilar.bat || { echo "  FALTA $(basename "$f") no compilar.bat"; exit 1; }
 done
 echo "  sim"
 
@@ -51,6 +51,19 @@ echo "O quadro gravado, vigiando a memoria"
 compilar "${avisos[@]}" -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined teste_quadro.cpp \
     ../repetidor/leitura.cpp ../repetidor/relatorio.cpp -o "$saida/quadro"
 ASAN_OPTIONS=detect_leaks=0 "$saida/quadro"
+
+echo "O motor, sem placa, vigiando a memoria"
+compilar "${avisos[@]}" -Werror -O1 -fsyntax-only ../motor/placa.cpp ../motor/motor.cpp motor.cpp
+compilar "${avisos[@]}" -Werror -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined teste_motor.cpp \
+    ../motor/tradutor.cpp ../motor/fixa.cpp ../motor/formatos.cpp -o "$saida/motor"
+mkdir "$saida/spv"
+ASAN_OPTIONS=detect_leaks=0 "$saida/motor" "$saida/spv"
+if command -v spirv-val >/dev/null; then
+    for f in "$saida"/spv/*.spv; do spirv-val --target-env vulkan1.3 "$f" || { echo "  $f"; exit 1; }; done
+    echo "  o validador aceita os $(ls "$saida/spv" | wc -l) shaders"
+else
+    echo "  sem o spirv-val aqui (sudo apt install spirv-tools)"
+fi
 
 echo "Camada inteira"
 compilar -O2 -w teste_camada.cpp "$saida"/*.o -o "$saida/camada"

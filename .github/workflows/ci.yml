@@ -19,7 +19,7 @@ jobs:
       - name: Install compilers
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-multilib mono-mcs mono-runtime glslang-tools
+          sudo apt-get install -y g++-multilib mono-mcs mono-runtime glslang-tools spirv-tools
       - name: Run every test
         run: bash testes/testar.sh
 
@@ -33,13 +33,13 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686 wine wine32:i386 libgl1:i386 libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386 libvulkan1:i386 xvfb xauth
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686 wine wine32:i386 libgl1:i386 libgl1-mesa-dri:i386 mesa-vulkan-drivers:i386 libvulkan1:i386 xvfb xauth g++ libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
       - name: Get DXVK
         run: |
           curl -fsSL -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.5.3/dxvk-2.5.3.tar.gz
           echo "d8e6ef7d1168095165e1f8a98c7d5a4485b080467bb573d2a9ef3e3d79ea1eb8  dxvk.tar.gz" | sha256sum -c
           tar xzf dxvk.tar.gz
-      - name: Capture a frame, replay it and compare the image
+      - name: Capture a frame, replay it on Direct3D 9 and on the own Vulkan renderer, compare the images
         run: bash testes/testar_real.sh dxvk-2.5.3/x32/d3d9.dll
 
   windows:

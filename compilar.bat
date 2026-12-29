@@ -43,6 +43,7 @@ if errorlevel 1 goto erro_bits
 echo [3/5] Repetidor: ArcspotRepetir.exe
 rem Tambem em 32 bits: ele abre a mesma vulkan.dll que o jogo usa.
 set "FONTES=repetidor\principal.cpp repetidor\repetir.cpp repetidor\leitura.cpp repetidor\relatorio.cpp"
+set "FONTES=%FONTES% motor\motor.cpp motor\placa.cpp motor\tradutor.cpp motor\fixa.cpp motor\formatos.cpp"
 if not exist build\repetidor mkdir build\repetidor
 if exist pronto\ArcspotRepetir.exe del pronto\ArcspotRepetir.exe
 cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DUNICODE /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN %FONTES% /Fobuild\repetidor\ /Fepronto\ArcspotRepetir.exe /link /LARGEADDRESSAWARE user32.lib ole32.lib windowscodecs.lib

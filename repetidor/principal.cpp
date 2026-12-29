@@ -1,6 +1,6 @@
 // ArcspotRepetir: redesenha fora do jogo o quadro que a camada gravou, confere a imagem e mede.
 //
-//   ArcspotRepetir.exe [quadro.arcq] [-api caminho\d3d9.dll] [-vezes N] [-ate N] [-saida pasta]
+//   ArcspotRepetir.exe [quadro.arcq] [-api caminho\d3d9.dll] [-vezes N] [-ate N] [-saida pasta] [-sem-motor]
 #include <windows.h>
 #include <objbase.h>
 #include <wincodec.h>
@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../camada/versao.h"
+#include "../motor/motor.h"
 #include "relatorio.h"
 #include "repetir.h"
 
@@ -105,6 +106,41 @@ struct Serie {
     }
 };
 
+// O mesmo quadro pelo motor próprio, alternado com o Direct3D 9. Vazio se deu certo.
+std::string medir_motor(const std::wstring& arquivo, arc::Repetidor& r, unsigned vezes, arc::MedidaDoMotor& m, arc::Imagem32& feita) {
+    std::FILE* f = _wfopen(arquivo.c_str(), L"rb");
+    if (!f) return "nao achei o quadro gravado";
+    arc::Motor motor;
+    std::string erro = motor.abrir();
+    if (erro.empty()) erro = motor.carregar(f);
+    std::fclose(f);
+    arc::Tempo t;
+    if (erro.empty()) erro = motor.repetir(t);  // a primeira prepara os shaders
+    if (!erro.empty()) return erro;
+    const arc::quadro_gravado::ImagemGravada i = motor.imagem();
+    if (!i.bytes.empty()) feita = arc::abrir_pontos(i.largura, i.altura, i.formato, i.bytes.data(), i.por_linha);
+    Serie d3d9, nosso;
+    const ULONGLONG comecou = GetTickCount64();
+    for (unsigned n = 0; vezes ? n < vezes : n < 10 || (n < 300 && GetTickCount64() - comecou < 10000); ++n) {
+        for (const bool motor_agora : {n % 2 != 0, n % 2 == 0}) {
+            if (!motor_agora) {
+                d3d9.por(r.repetir(false));
+                continue;
+            }
+            erro = motor.repetir(t);
+            if (!erro.empty()) return erro;
+            nosso.por(t);
+        }
+    }
+    m.d3d9 = d3d9.medidas();
+    m.motor = nosso.medidas();
+    m.desenhos = motor.numeros().desenhos;
+    m.etapas = motor.numeros().etapas;
+    m.pipelines = motor.numeros().pipelines;
+    m.problemas = motor.problemas();
+    return "";
+}
+
 int falhou(const std::string& motivo, const std::wstring& pasta) {
     std::printf("ERRO: %s\n", motivo.c_str());
     if (!pasta.empty()) salvar_texto(pasta + L"quadro.txt", "ERRO: " + motivo + "\r\n");
@@ -117,12 +153,14 @@ int wmain(int n, wchar_t** args) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::wstring arquivo = L"quadro.arcq", api, pasta;
     unsigned vezes = 0, ate = 0;
+    bool com_motor = true;
     for (int i = 1; i < n; ++i) {
         const std::wstring a = args[i];
         const bool tem = i + 1 < n;
         if (a == L"-api" && tem) api = args[++i];
         else if (a == L"-saida" && tem) pasta = args[++i];
         else if (a == L"-vezes" && tem) vezes = static_cast<unsigned>(std::wcstoul(args[++i], nullptr, 10));
+        else if (a == L"-sem-motor") com_motor = false;
         else if (a == L"-ate" && tem) ate = static_cast<unsigned>(std::wcstoul(args[++i], nullptr, 10));
         else if (!a.empty() && a[0] != L'-') arquivo = a;
         else return falhou("nao conheco a opcao " + estreito(a), L"");
@@ -223,6 +261,19 @@ int wmain(int n, wchar_t** args) {
         for (size_t c = 0; c < cortes.size(); ++c) {
             r.repetir(false, 0, &pular[c]);
             res.cortes.push_back({cortes[c].nome, cortes[c].desenhos, series[c].medidas(), arc::comparar(primeira.px, r.imagem().px, nullptr)});
+        }
+    }
+    if (com_motor) {
+        res.motor.tentou = true;
+        res.motor.erro = "comecou e nao terminou";  // o que fica escrito se o driver derrubar o programa no meio
+        if (!salvar_texto(pasta + L"quadro.txt", arc::relatorio(g, res))) return falhou("nao deu para salvar o quadro.txt", L"");
+        std::printf("Desenhando com o motor proprio...\n");
+        arc::Imagem32 feita;
+        res.motor.erro = medir_motor(arquivo, r, vezes, res.motor, feita);
+        if (res.motor.erro.empty()) {
+            res.motor.com_o_jogo = arc::comparar(do_jogo.px, feita.px, nullptr);
+            res.motor.com_o_d3d9 = arc::comparar(primeira.px, feita.px, nullptr);
+            salvar_png(pasta + L"quadro_motor.png", feita.largura, feita.altura, feita.px);
         }
     }
     const std::string t = arc::relatorio(g, res);
