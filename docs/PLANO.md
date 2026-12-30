@@ -94,13 +94,17 @@ Aquela medição também muda a ordem do trabalho. O quadro da rua inteiro, repe
 
 O começo entrou na 1.6.0, na pasta `motor`: os passos 1, 2 e 3 para quadros gravados. Os cinco quadros do jogo têm 809 shaders, contando os repetidos, todos do modelo 3, e todos passam pelo tradutor e pelo validador do SPIR-V. Cada quadro sai inteiro, sem reclamação da camada de conferência do Vulkan. Na mesma placa simulada, a 1.6.1 fica a no máximo 4 em 255 do DXVK em cinco quadros (0, 2, 4, 3 e 1).
 
-Na GTX 1050, a 1.6.0 levou 28,0 ms no quadro pesado contra 25,0 do Direct3D 9 pelo DXVK, e 12,6 contra 12,5 num apartamento. O processador do motor gastou 10,4 ms no pesado. Ele mandava 2 KB de números por desenho, quase todos sem uso, e repetia pedidos ao driver; a 1.6.1 corta isso, e falta medir. O DXVK usa uma segunda thread que não entra na conta dele, então o que vale comparar é o total.
+Na GTX 1050, a 1.6.0 levou 28,0 ms no quadro pesado contra 25,0 do Direct3D 9 pelo DXVK, e 12,6 contra 12,5 num apartamento. O processador do motor gastou 10,4 ms no pesado. Ele mandava 2 KB de números por desenho, quase todos sem uso, e repetia pedidos ao driver; a 1.6.1 corta isso, e na mesma placa ficou em 19,0 ms contra 17,9 numa rua de dia com 7.745 desenhos (processador: 6,7 ms). O DXVK usa uma segunda thread que não entra na conta dele, então o que vale comparar é o total.
 
 Duas lições. A primeira: tudo saía 1/128 de ponto fora do lugar, porque o motor usava um pouco menos que meio ponto onde o Direct3D 9 pede meio ponto exato. Num desenho não se vê, mas cada passagem de tela cheia soma o erro, e as bordas mudavam. A segunda: o motor primeiro saiu mais claro que o jogo. Quando o vértice já vem em pontos da tela, o Direct3D 9 ignora o shader de vértices ligado, e o jogo faz isso em passagens de tela cheia. O motor rodava o shader, e elas não pintavam nada.
 
 Uma medição no jogo (29/12/2026, versão 1.5.0, Vulkan, 1920x1080, sem efeitos) ajuda a dizer o que o motor precisa atacar: 40 FPS, espera de 0,01 ms na entrega, a thread que desenha trabalhando 89% do tempo e a `dxvk-cs`, que transforma os pedidos em Vulkan, 90% de um núcleo. As duas estão quase cheias ao mesmo tempo. Trocar só a parte do DXVK não basta se a lógica do jogo continuar segurando a primeira; por isso o ganho só vai ser prometido depois de medido.
 
 Outra medição, 39 minutos depois, provavelmente em outra cena (1.6.0, com efeitos), mostrou o contrário: 49 FPS, a thread que desenha em 36%, a `dxvk-cs` em 31% e nenhuma thread cheia. Ali quem desenha passa a maior parte do quadro esperando, fora do `Present`, e a medição não diz por quem. Pode ser outra thread do jogo ou a placa. Nessa cena, aliviar a `dxvk-cs` deve render pouco. Falta uma linha do tempo no mesmo lugar para saber.
+
+A linha do tempo de 29/12/2026, 22:42 (1.6.1, 30 FPS, 15.911 desenhos por quadro) dá o teto do ganho. A thread que desenha trabalha 31,5 ms por quadro. No máximo 13,9 ms são dentro do Direct3D e do DXVK, já com o custo de medir, e é isso que o motor pode diminuir. Uns 16 ms são do próprio jogo, entre um pedido e outro. A placa precisa de uns 25,5 ms, então nem um motor de custo zero passaria de uns 39 FPS ali.
+
+O passo 4 entrou na 1.7.0. Uma thread anda pelos pedidos só para saber o estado e, a cada 600 desenhos mais ou menos, entrega uma fatia para outra gravar, com comandos e memória só dela. É o desenho que serve dentro do jogo: a thread do jogo só anota, e as outras gravam. Falta medir na GTX 1050.
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 

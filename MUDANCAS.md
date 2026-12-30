@@ -1,5 +1,11 @@
 # Mudanças
 
+## 1.7.0
+
+- O motor próprio reparte o quadro entre vários núcleos: uma thread anda pelos pedidos e anota o estado, e as outras gravam os comandos em fatias de uns 600 desenhos. Nos seis quadros gravados, a imagem sai igual à de um núcleo só. Quadros com menos de 1.800 desenhos continuam num núcleo, porque repartir custaria mais do que rende.
+- O **Repetir quadro** mede os três caminhos alternados: Direct3D 9, motor com um núcleo e motor com vários. O ganho na GTX 1050 ainda não foi medido.
+- Medido na GTX 1050 com a 1.6.1, numa rua de dia com 7.745 desenhos: 19,0 ms pelo motor e 17,9 pelo Direct3D 9.
+
 ## 1.6.1
 
 - O motor próprio agora desenha igual ao DXVK: nos cinco quadros gravados, na mesma placa simulada, nenhum ponto difere mais que 4 em 255. Antes, tudo saía 1/128 de ponto fora do lugar. O erro se somava a cada passagem de tela cheia e aparecia nas bordas.

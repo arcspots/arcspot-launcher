@@ -117,23 +117,31 @@ std::string medir_motor(const std::wstring& arquivo, arc::Repetidor& r, unsigned
     arc::Tempo t;
     if (erro.empty()) erro = motor.repetir(t);  // a primeira prepara os shaders
     if (!erro.empty()) return erro;
-    const arc::quadro_gravado::ImagemGravada i = motor.imagem();
-    if (!i.bytes.empty()) feita = arc::abrir_pontos(i.largura, i.altura, i.formato, i.bytes.data(), i.por_linha);
-    Serie d3d9, nosso;
+    const auto foto = [&] {
+        const arc::quadro_gravado::ImagemGravada i = motor.imagem();
+        return i.bytes.empty() ? arc::Imagem32() : arc::abrir_pontos(i.largura, i.altura, i.formato, i.bytes.data(), i.por_linha);
+    };
+    const arc::Imagem32 com_um = foto();
+    m.nucleos = arc::Motor::nucleos_bons();
+    erro = motor.repetir(t, 0, m.nucleos);
+    if (!erro.empty()) return erro;
+    feita = foto();
+    m.um_e_varios = arc::comparar(com_um.px, feita.px, nullptr);
+    // Alternados, e cada vez começando por um, para a temperatura pesar igual nos três.
+    Serie series[3];
     const ULONGLONG comecou = GetTickCount64();
-    for (unsigned n = 0; vezes ? n < vezes : n < 10 || (n < 300 && GetTickCount64() - comecou < 10000); ++n) {
-        for (const bool motor_agora : {n % 2 != 0, n % 2 == 0}) {
-            if (!motor_agora) {
-                d3d9.por(r.repetir(false));
-                continue;
-            }
-            erro = motor.repetir(t);
+    for (unsigned n = 0; vezes ? n < vezes : n < 10 || (n < 300 && GetTickCount64() - comecou < 12000); ++n) {
+        for (unsigned k = 0; k < 3; ++k) {
+            const unsigned qual = (n + k) % 3;
+            if (qual == 0) t = r.repetir(false);
+            else erro = motor.repetir(t, 0, qual == 1 ? 1 : m.nucleos);
             if (!erro.empty()) return erro;
-            nosso.por(t);
+            series[qual].por(t);
         }
     }
-    m.d3d9 = d3d9.medidas();
-    m.motor = nosso.medidas();
+    m.d3d9 = series[0].medidas();
+    m.motor = series[1].medidas();
+    m.varios = series[2].medidas();
     m.desenhos = motor.numeros().desenhos;
     m.etapas = motor.numeros().etapas;
     m.pipelines = motor.numeros().pipelines;

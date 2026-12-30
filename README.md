@@ -16,13 +16,13 @@ In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 
 
 ## Where the project is
 
-Current version: **1.6.1**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
+Current version: **1.7.0**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
 
 | Milestone | State | What it gives |
 |---|---|---|
 | **1.0** Record and replay a frame | Done, confirmed in the game | A frame that can be redrawn and timed without the game, with a pixel-by-pixel check |
 | **2.0** Less work per frame | Measured, mostly decided | Which draws can be skipped, and what that is worth in milliseconds |
-| **3.0** Own Vulkan renderer | **In progress, step 1 of 3 built** | Draws captured frames with no Direct3D in the path |
+| **3.0** Own Vulkan renderer | **In progress, step 2 of 3 built** | Draws captured frames with no Direct3D in the path |
 | **4.0** New graphics | Planned | Better shadows and temporal upscaling, on top of 3.0 |
 
 What has been confirmed, and where:
@@ -31,7 +31,7 @@ What has been confirmed, and where:
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
 | Frame capture and replay | A street frame (6,706 draws, 41,112 calls) replayed outside the game on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
-| Own Vulkan renderer | Runs on the game's GTX 1050. On a software GPU, five captured frames match DXVK on that same GPU to within 4/255 in every pixel |
+| Own Vulkan renderer | Runs on the game's GTX 1050, where a street frame matches the Direct3D 9 replay to within 2/255 in 99.98% of its points. On a software GPU, five captured frames match DXVK on that same GPU to within 4/255 in every pixel |
 | Bottleneck diagnosis | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Skipping the water reflection | Same image in two captured frames. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
 | Skipping shadow draws that paint nothing | Same image in three captured frames, up to rounding. In the game, at 33 FPS and limited by the CPU: no gain, so it stays off by default |
@@ -56,8 +56,8 @@ flowchart LR
 
 | Step | State |
 |---|---|
-| 1. Draw a captured frame straight on Vulkan | Done in 1.6.0, corrected in 1.6.1. Next: time 1.6.1 on the game's PC |
-| 2. Record commands on several threads | Next |
+| 1. Draw a captured frame straight on Vulkan | Done in 1.6.0, corrected and timed in 1.6.1 |
+| 2. Record commands on several threads | Built in 1.7.0. Next: time it on the game's PC |
 | 3. Run live inside the game, as an option, with today's path as the fallback | Later |
 
 What step 1 already does:
@@ -76,19 +76,24 @@ What step 1 already does:
 | Street | 6,706 | 3 |
 | Heavy street | 9,505 | 1 |
 
-**Time, on the GTX 1050.** Version 1.6.0, medians of alternated runs:
+**Time, on the GTX 1050.** Medians of alternated runs:
 
-| Captured frame | | CPU | GPU | Total |
+| Captured frame, version | | CPU | GPU | Total |
 |---|---|---|---|---|
-| Heavy street | Direct3D 9 through DXVK | 4.4 ms | 24.5 ms | 25.0 ms |
+| Street by day, 1.6.1 | Direct3D 9 through DXVK | 3.8 ms | 17.3 ms | 17.9 ms |
+| (7,745 draws) | Own renderer | 6.7 ms | 17.8 ms | 19.0 ms |
+| Heavy street, 1.6.0 | Direct3D 9 through DXVK | 4.4 ms | 24.5 ms | 25.0 ms |
 | | Own renderer | 10.4 ms | 26.4 ms | 28.0 ms |
-| Apartment | Direct3D 9 through DXVK | 0.4 ms | 11.8 ms | 12.5 ms |
+| Apartment, 1.6.0 | Direct3D 9 through DXVK | 0.4 ms | 11.8 ms | 12.5 ms |
 | | Own renderer | 1.2 ms | 11.5 ms | 12.6 ms |
 
-So the first version was slower in the heavy frame. DXVK's CPU number leaves out its second thread, so the total is the fair comparison. Those results led to two fixes in 1.6.1, not yet timed on that card:
+So on one core it is still slower than DXVK in heavy frames. DXVK's CPU number leaves out its second thread, so the total is the fair comparison. What the 1.6.0 results led to:
 
 - **Less work per draw.** It sent about 2 KB of shader constants per draw, mostly unused. Now each shader gets only the ones it reads: 5.2 MB per heavy frame instead of 19.9 MB. State that did not change is no longer sent again.
 - **A 1/128 pixel shift.** The image differed from the game's along edges (96.7% of the apartment's points within 2/255). Every full-screen pass was shifted by 1/128 of a pixel, and the error added up from pass to pass.
+- **Several cores (1.7.0).** One thread walks the calls and only keeps track of state. Every 600 draws or so it hands a slice to another thread, which records it with its own command buffer and memory. The slices go to the GPU in order. In all six captured frames the image is the same as with one core, give or take rounding, and the validation layer is silent. On a 4-core test machine, with the driver left out, the work for the heavy street drops from about 1.9 ms to 1.0 ms. The gain on the game's PC is not measured yet.
+
+**How much it could give in the game.** A timeline at 30 FPS with 15,911 draws per frame (GTX 1050, scene not recorded) shows the drawing thread busy for all 31.5 ms. At most 13.9 ms of that is spent inside Direct3D and DXVK, measuring cost included; that is the part this renderer can shrink. About 16 ms is the game's own work between calls, which it can't touch. The GPU needs about 25.5 ms there, so even a renderer that cost nothing would stop near 39 FPS. That is a ceiling, not a forecast.
 
 ## What it does
 

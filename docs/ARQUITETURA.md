@@ -63,7 +63,10 @@ A pasta `motor` desenha o mesmo `quadro.arcq` direto no Vulkan. Roda dentro do `
 | `fixa.h/.cpp` | Transformar os desenhos sem shader em shaders comuns. Sem Vulkan |
 | `formatos.h/.cpp` | Os nomes de um lado e do outro: formatos, misturas, comparações |
 | `placa.h/.cpp` | Abrir o Vulkan do driver, guardar memória, criar buffers e imagens |
-| `motor.h/.cpp` | Guardar o estado como o Direct3D 9, montar os pipelines e gravar os comandos |
+| `comum.h` | O que todos os núcleos usam: texturas, shaders, pipelines. Criar algo novo passa por uma tranca |
+| `gravador.h` | O que é de um núcleo só: o estado do Direct3D 9, os comandos e a memória de envio |
+| `equipe.h` | As threads que gravam as fatias |
+| `motor.h/.cpp` | Carregar o quadro, repartir em fatias, mandar para a placa na ordem e medir |
 
 As funções do Vulkan são buscadas no driver em tempo de execução: compilar não pede o SDK, e um PC sem Vulkan recebe um aviso.
 

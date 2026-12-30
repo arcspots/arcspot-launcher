@@ -15,7 +15,7 @@
 namespace arc {
 
 struct Numeros {  // de um quadro repetido
-    uint32_t desenhos = 0, etapas = 0, pipelines = 0, trocas_de_pipeline = 0, trocas_de_textura = 0;
+    uint32_t desenhos = 0, etapas = 0, pipelines = 0, trocas_de_pipeline = 0, trocas_de_textura = 0, fatias = 0;
     size_t enviados = 0;  // bytes de ajustes e vértices mandados no meio do quadro
 };
 
@@ -27,9 +27,11 @@ public:
     std::string abrir(bool validar = false);
     std::string carregar(std::FILE* f);
     // Do mesmo ponto de partida, sempre. `ate` para depois de tantos desenhos; 0 é o quadro inteiro.
-    std::string repetir(Tempo& t, uint32_t ate = 0);
+    // `nucleos`: quantos gravam os comandos ao mesmo tempo, contando com este.
+    std::string repetir(Tempo& t, uint32_t ate = 0, unsigned nucleos = 1);
+    static unsigned nucleos_bons();
     // Faz a conta do quadro sem chamar o Vulkan, para separar o custo do motor do custo do driver.
-    std::string ensaiar(double& ms);
+    std::string ensaiar(double& ms, unsigned nucleos = 1);
     // A tela, ou o alvo em que o desenho parou, nos bytes do Direct3D 9.
     quadro_gravado::ImagemGravada imagem(bool do_alvo_atual = false);
 

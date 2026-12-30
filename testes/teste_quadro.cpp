@@ -348,6 +348,10 @@ TESTE("quadro: o relatorio conta os pedidos, as etapas e o que faltou") {
     r.motor.motor = {1.25, 15, 16, 7};
     r.motor.problemas = {"um cubo"};
     EXIGE(contem(relatorio(g, r), "    1.25") && contem(relatorio(g, r), "FALTA NO MOTOR: um cubo"));
+    EXIGE(!contem(relatorio(g, r), "nucleos"));
+    r.motor.nucleos = 4;
+    r.motor.varios = {0.75, 15, 16, 7};
+    EXIGE(contem(relatorio(g, r), "pelo motor, 4 nucleos") && contem(relatorio(g, r), "    0.75"));
     const std::string t = relatorio(g, r);
     EXIGE(t.rfind("IMAGEM: SEM COMPARACAO\r\nQUADRO: 10.00 ms no processador\r\n", 0) == 0);
     EXIGE(!contem(t, "INCOMPLETO"));

@@ -27,7 +27,7 @@ i686-w64-mingw32-g++ "${opcoes[@]}" -DUNICODE -municode repetidor/*.cpp motor/*.
 p2=$!
 i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/jogo.cpp -o "$saida/jogo.exe" -ld3d9 -luser32 &
 p3=$!
-g++ -std=c++17 -O2 -Wall -Wextra -Werror motor/*.cpp repetidor/leitura.cpp repetidor/relatorio.cpp testes/motor.cpp -o "$saida/motor" -ldl &
+g++ -std=c++17 -O2 -Wall -Wextra -Werror motor/*.cpp repetidor/leitura.cpp repetidor/relatorio.cpp testes/motor.cpp -o "$saida/motor" -ldl -pthread &
 p4=$!
 wait $p1; wait $p2; wait $p3; wait $p4
 echo "  ok"
@@ -82,6 +82,10 @@ conferir_motor() {
     grep -q "^O motor proprio" "$texto" && ! grep -q "nao desenhou\|FALTA NO MOTOR" "$texto" || falhou "o motor proprio" "$texto"
     [ "$(head -c 4 "$1/arcspot/quadro_motor.png" | tail -c 3)" = PNG ] || falhou "quadro_motor.png nao saiu" ""
     timeout 120 "$saida/motor" "$1/arcspot/quadro.arcq" -validar -vezes 2 -minimo $minimo >"$1/motor.txt" || falhou "o motor com a camada de conferencia" "$1/motor.txt"
+    if [ -n "${QUADRO_GRANDE:-}" ]; then
+        timeout 300 "$saida/motor" "$QUADRO_GRANDE" -vezes 1 -saida "$1/um.ppm" >/dev/null &&
+            timeout 300 "$saida/motor" "$QUADRO_GRANDE" -validar -vezes 2 -nucleos 4 -contra "$1/um.ppm" -minimo 99.99 >"$1/varios.txt" || falhou "o motor com varios nucleos" "$1/varios.txt"
+    fi
     echo "  motor proprio: $(tail -n 1 "$1/motor.txt")"
 }
 

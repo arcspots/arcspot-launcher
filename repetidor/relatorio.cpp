@@ -180,10 +180,12 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
         } else {
             t += imagem("com a do jogo", r.motor.com_o_jogo);
             t += imagem("com a repetida pelo Direct3D 9", r.motor.com_o_d3d9);
+            if (r.motor.nucleos > 1) t += imagem("com um nucleo e com varios", r.motor.um_e_varios);
             t += "                                       processador     placa     total\r\n";
             t += tempo("pelo Direct3D 9", r.motor.d3d9);
-            t += tempo("pelo motor proprio", r.motor.motor);
-            t += linha("  Do processador do motor, %.2f ms sao a conta dele, sem o driver. Mandou %.1f MB para a placa.", r.motor.conta_ms, r.motor.enviados_mb);
+            t += tempo("pelo motor, um nucleo", r.motor.motor);
+            if (r.motor.nucleos > 1) t += tempo(("pelo motor, " + std::to_string(r.motor.nucleos) + " nucleos").c_str(), r.motor.varios);
+            t += linha("  Com um nucleo, %.2f ms do processador sao a conta do motor, sem o driver. Mandou %.1f MB para a placa.", r.motor.conta_ms, r.motor.enviados_mb);
             t += "  Medidos alternados. No motor, o processador inclui todo o trabalho. No Direct3D 9 pelo DXVK, uma\r\n";
             t += "  parte vai para outra thread e nao aparece aqui: por isso, compare tambem o total.\r\n";
             t += linha("  %u desenhos, %u etapas, %u pipelines", r.motor.desenhos, r.motor.etapas, r.motor.pipelines);

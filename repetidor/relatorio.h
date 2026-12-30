@@ -52,8 +52,9 @@ struct MedidaDoCorte {
 struct MedidaDoMotor {
     bool tentou = false;
     std::string erro;  // vazio se ele desenhou o quadro
-    Diferenca com_o_jogo, com_o_d3d9;
-    Medidas d3d9, motor;  // alternados um com o outro
+    Diferenca com_o_jogo, com_o_d3d9, um_e_varios;
+    Medidas d3d9, motor, varios;  // alternados; `varios` é o motor com mais de um núcleo gravando
+    unsigned nucleos = 1;
     double conta_ms = 0;  // do processador, quanto é a conta do motor; o resto é o driver
     double enviados_mb = 0;
     uint32_t desenhos = 0, etapas = 0, pipelines = 0;
