@@ -52,6 +52,7 @@ public:
     }
     // O buffer trocou de pedaço enquanto estava ligado.
     void mudou_de_lugar(const Bytes& b, bool indices);
+    uint32_t escrevendo = 0;  // quantos buffers comuns o jogo está escrevendo agora
 
     void pedido_de_tela(D3DPRESENT_PARAMETERS* pp) const { *pp = pp_; }
 
@@ -193,6 +194,8 @@ private:
     void por_fundo(Superf* s);
     void soltar_fluxo_zero();
     void pedir_fluxo(uint32_t i);
+    void antes_de_desenhar() { if (escrevendo) mandar_abertos(); }
+    void mandar_abertos();
     static size_t palavras_do_shader(const DWORD* c);
 
     std::atomic<ULONG> n_{1};

@@ -308,10 +308,11 @@ void ligar_textura(IDirect3DBaseTexture9* t, bool sim) {
 // ---------------------------------------------------------------- buffers
 
 Bytes::Bytes(Dispositivo* d, UINT n, DWORD uso, bool indices, bool de_32, D3DPOOL lugar)
-    : tamanho(n), d_(d), vivo_(d->vivo()), indices_(indices), de_32_(de_32), direto_((uso & D3DUSAGE_DYNAMIC) || lugar == D3DPOOL_SYSTEMMEM) {
+    : tamanho(n), d_(d), vivo_(d->vivo()), indices_(indices), de_32_(de_32), direto_((uso & D3DUSAGE_DYNAMIC) || lugar == D3DPOOL_SYSTEMMEM), na_placa_(lugar == D3DPOOL_DEFAULT) {
     pedaco_ = vivo_.novo_pedaco(n, direto_, de_32);
 }
 Bytes::~Bytes() {
+    if (!travas_.empty()) --d_->escrevendo;
     for (const Trava& t : travas_) {
         if (t.recado.caixa) vivo_.fechar_recado(t.recado);
     }
@@ -325,21 +326,15 @@ HRESULT Bytes::travar(UINT de, UINT n, void** p, DWORD jeito) {
         const bool escreve = !(jeito & D3DLOCK_READONLY);
         Trava t = {de, n, {}};
         if (direto_) {
-            if ((jeito & D3DLOCK_DISCARD) && tocado_) {  // a placa ainda lê o antigo: o jogo escreve num novo
-                vivo_.aposentar_pedaco(pedaco_.lugar);
-                pedaco_ = vivo_.novo_pedaco(tamanho, true, de_32_);
-                tocado_ = ligados != 0;
-                if (ligados) d_->mudou_de_lugar(*this, indices_);
-            } else if (tocado_ && !(jeito & (D3DLOCK_NOOVERWRITE | D3DLOCK_DISCARD))) {
-                // Sem prometer nada: daqui em diante o jogo escreve numa cópia, e as mudanças vão na ordem.
-                copia_.assign(pedaco_.p, pedaco_.p + tamanho);
-                direto_ = false;
-            }
-            if (direto_) {
-                *p = pedaco_.p + de;
-                ++abertas_;
-                return D3D_OK;
-            }
+            // Só o DISCARD sozinho vale, e só num buffer que mora na placa.
+            const bool joga_fora = na_placa_ && (jeito & (D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE | D3DLOCK_READONLY)) == D3DLOCK_DISCARD;
+            const bool prometeu = na_placa_ && (jeito & D3DLOCK_NOOVERWRITE);  // não vai mexer no que já foi desenhado
+            if (tocado_ && escreve && !prometeu) trocar_de_pedaco(!joga_fora);
+            // Daqui em diante o jogo escreve na memória que a placa lê, e pode desenhar antes de fechar. Por isso ela
+            // nunca vira cópia: o que ele escreve com o buffer aberto tem que aparecer no desenho seguinte.
+            *p = pedaco_.p + de;
+            ++abertas_;
+            return D3D_OK;
         }
         if (abertas_) notar("o jogo abre dois pedacos do mesmo buffer ao mesmo tempo");
         // Dentro de um pedaço que já está aberto, a memória é a mesma.
@@ -355,16 +350,47 @@ HRESULT Bytes::travar(UINT de, UINT n, void** p, DWORD jeito) {
             t.recado = vivo_.reservar(n);
             *p = t.recado.p;
         } else {
-            if (copia_.empty() && !trazer_copia()) return D3DERR_INVALIDCALL;
+            if (copia_.empty()) {
+                if (!trazer_copia()) return D3DERR_INVALIDCALL;
+                so_para_ler_ = true;
+            }
+            if (escreve) so_para_ler_ = false;
             *p = copia_.data() + de;
         }
-        if (escreve) travas_.push_back(t);
+        if (escreve) {
+            if (travas_.empty()) ++d_->escrevendo;
+            travas_.push_back(t);
+        }
         ++abertas_;
         return D3D_OK;
     });
 }
+// A placa ainda pode ler o pedaço de agora, e o jogo vai escrever por cima dele: a partir daqui ele usa outro.
+void Bytes::trocar_de_pedaco(bool com_o_conteudo) {
+    if (com_o_conteudo) {
+        const uint64_t ate = ligados ? vivo_.aberta : usada_;
+        if (ate < vivo_.aberta && vivo_.terminou(ate)) return;  // já leu tudo
+        if (abertas_) {  // o jogo tem o endereço deste pedaço: só resta esperar a placa
+            vivo_.esperar_tudo();
+            return;
+        }
+        notar("o jogo reescreve um buffer em uso, sem avisar");
+    }
+    const Vivo::Pedaco antes = pedaco_;
+    pedaco_ = vivo_.novo_pedaco(tamanho, true, de_32_);
+    if (com_o_conteudo) std::memcpy(pedaco_.p, antes.p, tamanho);
+    vivo_.aposentar_pedaco(antes.lugar);
+    tocado_ = ligados != 0;
+    if (ligados) d_->mudou_de_lugar(*this, indices_);
+}
 HRESULT Bytes::destravar() {
-    if (!abertas_ || --abertas_ || travas_.empty()) return D3D_OK;
+    if (!abertas_ || --abertas_) return D3D_OK;
+    if (so_para_ler_) {  // ninguém escreveu na cópia: não fica ocupando a memória do jogo
+        copia_ = {};
+        so_para_ler_ = false;
+    }
+    if (travas_.empty()) return D3D_OK;
+    --d_->escrevendo;
     return d_->tentar("Unlock", [&] {
         while (!travas_.empty()) {
             const Trava t = travas_.front();
@@ -373,6 +399,15 @@ HRESULT Bytes::destravar() {
         }
         return D3D_OK;
     });
+}
+// O jogo vai desenhar com este buffer ainda aberto: a placa recebe o que ele já escreveu. O resto vai no Unlock.
+void Bytes::mandar_aberto() {
+    for (const Trava& t : travas_) {
+        const Vivo::Recado m = vivo_.reservar(t.n);
+        std::memcpy(m.p, t.recado.caixa ? t.recado.p : copia_.data() + t.de, t.n);
+        vivo_.subir_para_buffer(pedaco_.lugar, t.de, m, t.n, true);
+    }
+    if (!travas_.empty()) notar("o jogo desenha com um buffer comum aberto");
 }
 void Bytes::mandar(const Trava& t) {
     if (t.recado.caixa) {

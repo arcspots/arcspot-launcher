@@ -1,5 +1,12 @@
 # Mudanças
 
+## 1.8.2
+
+- **Corrigida a causa das imagens distorcidas do motor próprio**, vista num quadro gravado no jogo com a 1.8.1: o GTA IV desenha com um buffer que ainda está escrevendo. Depois de uma gravação de quadro, o motor só mandava esse buffer para a placa quando o jogo o fechava, e o desenho saía com vértices velhos. Falta confirmar no jogo.
+- Gravar um quadro não deixa mais cópias dos modelos na memória do jogo.
+- O teste do jogo sorteado agora também desenha com o buffer aberto.
+- Medido no GTA IV com a 1.8.1 e o motor próprio: 47,6 FPS, 1% low de 41,4, com a thread que desenha em 49% do tempo. Não há medição sem o motor no mesmo lugar, então isso ainda não diz o ganho.
+
 ## 1.8.1
 
 - **O motor próprio rodou dentro do GTA IV pela primeira vez, com a 1.8.0**, do começo ao fim da sessão, mas com imagens distorcidas e a 32,8 FPS, com o processador no limite. Esta versão corrige o que foi achado a partir daí. As correções ainda não foram testadas no jogo.

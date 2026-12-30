@@ -938,9 +938,17 @@ void Dispositivo::mudou_de_lugar(const Bytes& b, bool indices) {
 
 // ---------------------------------------------------------------- desenhar
 
+void Dispositivo::mandar_abertos() {
+    tentar("um desenho com o buffer aberto", [&] {
+        for (const auto& f : lig_.fluxos) if (f.b) f.b->bytes.mandar_aberto();
+        if (lig_.indices) lig_.indices->bytes.mandar_aberto();
+        return D3D_OK;
+    });
+}
 HRESULT Dispositivo::DrawPrimitive(D3DPRIMITIVETYPE figura, UINT primeiro, UINT n) {
     if (!n) return D3D_OK;
     const Dentro t(trinco);
+    antes_de_desenhar();
     vivo_->pedir(POSICAO(DrawPrimitive), figura, primeiro, n);
     vivo_->desenhou();
     return D3D_OK;
@@ -949,6 +957,7 @@ HRESULT Dispositivo::DrawIndexedPrimitive(D3DPRIMITIVETYPE figura, INT base, UIN
     const Dentro t(trinco);
     if (!lig_.indices) return D3DERR_INVALIDCALL;
     if (!n) return D3D_OK;
+    antes_de_desenhar();
     vivo_->pedir(POSICAO(DrawIndexedPrimitive), figura, base, menor, vertices, primeiro, n);
     vivo_->desenhou();
     return D3D_OK;

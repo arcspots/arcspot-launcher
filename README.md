@@ -59,7 +59,7 @@ flowchart LR
 |---|---|
 | 1. Draw a captured frame straight on Vulkan | Done in 1.6.0, corrected and timed in 1.6.1 |
 | 2. Record commands on several threads | Done in 1.7.0. On the GTX 1050 it is the first version faster than DXVK |
-| 3. Run live inside the game, as an option, with today's path as the fallback | Off by default. First run in GTA IV with 1.8.0: it held to the end, but slow and with distorted images. 1.8.1 fixes what was found; next, a second run |
+| 3. Run live inside the game, as an option, with today's path as the fallback | Off by default. First run in GTA IV with 1.8.0: it held to the end, but slow and with distorted images. 1.8.1 fixed the speed, 1.8.2 fixes the images; next, a run to confirm it |
 
 What step 1 already does:
 
@@ -102,7 +102,8 @@ With four cores it takes 12% less time than DXVK on that street; on one core it 
 - **It is an option, off by default,** and today's path stays ready behind it. If the renderer can't open, or can't create the device, the game carries on through DXVK. If it stops halfway, a message explains why, the game closes and the option turns itself off. If the game closes before 600 frames, the next start goes back to the usual path.
 - **Checked without the game.** The six captured frames come out the same through the DLL as through the offline renderer. A test game that rewrites buffers mid-frame, reads targets back, loads textures from another thread, counts pixels and resets the device gets the same answers as from DXVK.
 - **Lighter for the drawing thread.** On the test machine, replaying the heavy street's 9,505 draws keeps that thread busy for 1.8 ms, against 3.9 ms through DXVK. Whether that becomes FPS in GTA IV is still to be measured.
-- **First run in GTA IV (1.8.0, GTX 1050).** It ran to the end of the session, with distorted images, at 32.8 FPS and limited by the CPU. There is no run without it at the same spot, so this says nothing about gain. Two defects came out of it, both fixed in 1.8.1 and not yet confirmed in the game. A buffer with two pieces locked at once was uploaded before the game finished writing it, which deforms models; that is the likely cause, not a proven one. And the Visual Studio build looked up every call by name: 9.6 ms on the drawing thread for the heavy street, against 1.9 ms without the lookup.
+- **First run in GTA IV (1.8.0, GTX 1050).** It ran to the end of the session, with distorted images, at 32.8 FPS and limited by the CPU. There is no run without it at the same spot, so this says nothing about gain. Two defects came out of it, both fixed in 1.8.1. A buffer with two pieces locked at once was uploaded before the game finished writing it. And the Visual Studio build looked up every call by name: 9.6 ms on the drawing thread for the heavy street, against 1.9 ms without the lookup.
+- **Second run (1.8.1).** 47.6 FPS with 1% lows of 41.4, the drawing thread busy 49% of the time and the GPU now the limit. Again, there is no run without the renderer at the same spot. The images were still distorted, and a captured frame showed why: GTA IV draws from a vertex buffer it still has open. Once a frame had been captured, the renderer sent that buffer to the GPU only when the game closed it, so a full-screen pass was drawn with old vertices. 1.8.2 keeps those buffers in memory the GPU reads directly. Reproduced and fixed outside the game, not yet confirmed in it.
 - **A random game as a test.** It draws thousands of random calls per frame, changes buffers and textures between them and loads from another thread. Every frame has to match DXVK exactly.
 - **Known gaps.** No multisampling yet, and a material seen for the first time can delay a frame while its pipeline is built.
 

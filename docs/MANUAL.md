@@ -190,7 +190,7 @@ Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e apert
 
 ## Motor próprio (experimental)
 
-A partir da 1.8.0, o launcher tem a opção **Motor próprio (experimental)**. Com ela, quem desenha o jogo é o motor deste projeto, direto no Vulkan, no lugar do DXVK. Vem desligada. Na primeira vez dentro do GTA IV, com a 1.8.0, ela rodou até o fim, mas com imagens distorcidas. A 1.8.1 corrige os defeitos achados e **ainda não foi testada no jogo**.
+A partir da 1.8.0, o launcher tem a opção **Motor próprio (experimental)**. Com ela, quem desenha o jogo é o motor deste projeto, direto no Vulkan, no lugar do DXVK. Vem desligada. Ela já rodou no GTA IV com a 1.8.0 e a 1.8.1, mas com imagens distorcidas. A 1.8.2 corrige a causa achada e **ainda não foi testada no jogo**.
 
 1. Feche o jogo, marque a opção no launcher e clique em **JOGAR**.
 2. Vá até um lugar movimentado, fique sem mexer a câmera e grave uma medição com o **F9**.

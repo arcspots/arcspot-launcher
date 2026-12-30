@@ -256,6 +256,7 @@ void rodar(unsigned semente) {
     IDirect3DVertexBuffer9* fila;  // como as partículas: escreve adiante, e recomeça num buffer novo
     constexpr UINT kFila = 900;
     UINT na_fila = kFila;
+    V* fila_aberta = nullptr;  // às vezes o jogo desenha com a fila ainda aberta, escrevendo mais adiante
     OK(d->CreateVertexBuffer(kFila * sizeof(V), D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT, &fila, nullptr));
     IDirect3DSurface9 *tela, *guardado[kQuadros], *lida;
     OK(d->CreateRenderTarget(kLado, kLado, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &tela, nullptr));
@@ -360,10 +361,22 @@ void rodar(unsigned semente) {
             } else if (uma_em(4)) {
                 const bool volta = na_fila + 6 > kFila;
                 if (volta) na_fila = 0;
+                if (fila_aberta && (volta || uma_em(6))) fila->Unlock(), fila_aberta = nullptr;
+                const DWORD jeito = volta ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE;
                 void* p;
-                OK(fila->Lock(na_fila * sizeof(V), 6 * sizeof(V), &p, volta ? D3DLOCK_DISCARD : D3DLOCK_NOOVERWRITE));
-                encher(p, false, 6);
-                OK(fila->Unlock());
+                if (!fila_aberta && uma_em(4)) OK(fila->Lock(0, 0, reinterpret_cast<void**>(&fila_aberta), jeito));
+                if (fila_aberta) {
+                    encher(fila_aberta + na_fila, false, 6);
+                } else {
+                    OK(fila->Lock(na_fila * sizeof(V), 6 * sizeof(V), &p, jeito));
+                    encher(p, false, 6);
+                    OK(fila->Unlock());
+                }
+                if (uma_em(3)) {  // quem grava o quadro lê o que vai ser desenhado, esteja a fila aberta ou não
+                    OK(fila->Lock(na_fila * sizeof(V), 6 * sizeof(V), &p, D3DLOCK_READONLY));
+                    if (fila_aberta && std::memcmp(p, fila_aberta + na_fila, 6 * sizeof(V)) != 0) std::printf("LEU OUTRA COISA\n");
+                    OK(fila->Unlock());
+                }
                 OK(d->SetStreamSource(0, fila, 0, sizeof(V)));
                 OK(d->DrawPrimitive(D3DPT_TRIANGLELIST, na_fila, 2));
                 na_fila += 6;
@@ -379,6 +392,7 @@ void rodar(unsigned semente) {
                 }
             }
         }
+        if (fila_aberta && uma_em(2)) fila->Unlock(), fila_aberta = nullptr;
         carga.join();
         for (UINT i = 0; i < 6; ++i) std::swap(que_vem[i], (i < 3 ? vertices : indices)[sorte(kBuffers)]);
         for (Textura& t : que_vem_t) std::swap(t, texturas[kAlvos + sorte(kTexturas - kAlvos)]);
@@ -423,6 +437,7 @@ void rodar(unsigned semente) {
     for (auto* s : vs) s->Release();
     for (auto* s : ps) s->Release();
     formato->Release();
+    if (fila_aberta) fila->Unlock();
     fila->Release();
     tela->Release();
     lida->Release();

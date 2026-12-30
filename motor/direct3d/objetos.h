@@ -318,6 +318,7 @@ public:
     void usar() { usada_ = vivo_.aberta; }
     HRESULT travar(UINT de, UINT n, void** p, DWORD jeito);
     HRESULT destravar();
+    void mandar_aberto();
 
 private:
     struct Trava {
@@ -326,16 +327,19 @@ private:
     };
     bool no_meio() const { return ligados || usada_ == vivo_.aberta; }
     bool trazer_copia();
+    void trocar_de_pedaco(bool com_o_conteudo);
     void mandar(const Trava& t);
 
     Dispositivo* const d_;
     Vivo& vivo_;
     const bool indices_, de_32_;
-    bool direto_;               // o jogo escreve na própria memória que a placa lê
+    const bool direto_;         // o jogo escreve na própria memória que a placa lê
+    const bool na_placa_;       // D3DPOOL_DEFAULT: só aí o DISCARD e o NOOVERWRITE valem
     bool tocado_ = false;       // já foi ligado desde que está neste pedaço
     uint64_t usada_ = 0;
     Vivo::Pedaco pedaco_;
     std::vector<uint8_t> copia_;
+    bool so_para_ler_ = false;  // a cópia foi trazida da placa e ninguém escreveu nela
     std::vector<std::pair<UINT, UINT>> escritos_;  // de onde até onde já há conteúdo
     std::vector<Trava> travas_;  // o jogo pode abrir vários pedaços ao mesmo tempo
     uint32_t abertas_ = 0;       // o Unlock não diz qual pedaço fechou: só com todos fechados dá para mandar

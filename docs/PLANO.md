@@ -112,7 +112,9 @@ Outra linha do tempo, de 30/12/2026 às 05:09 (1.7.0, 43,5 FPS, 10.567 desenhos 
 
 A primeira vez no GTA IV foi em 30/12/2026, com a 1.8.0. O motor abriu e foi até o fim, mas a imagem saiu distorcida e o jogo ficou em 32,8 FPS, com a thread que desenha em 97%. Dois defeitos explicam o que dá para explicar daqui, e estão em `DEFEITOS.md` (9 e 10). A 1.8.1 corrige os dois.
 
-Falta ver a 1.8.1 no jogo, corrigir o que o `motor.log` acusar e medir com o F9 no mesmo lugar, com e sem o motor. Também faltam o antisserrilhado (MSAA) e preparar os pipelines antes de precisar deles: hoje, um material novo pode atrasar um quadro.
+A segunda vez, com a 1.8.1, foi a 47,6 FPS, com a thread que desenha em 49% e o limite na placa. A imagem ainda saía distorcida, e o quadro gravado mostrou o motivo (defeito 11), corrigido na 1.8.2.
+
+Falta ver a 1.8.2 no jogo, corrigir o que o `motor.log` acusar e medir com o F9 no mesmo lugar, com e sem o motor. Também faltam o antisserrilhado (MSAA) e preparar os pipelines antes de precisar deles: hoje, um material novo pode atrasar um quadro.
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 
