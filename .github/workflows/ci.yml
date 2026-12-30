@@ -51,6 +51,7 @@ jobs:
       - name: Build the layer and the launcher
         shell: cmd
         run: compilar.bat
+      # /Gw drops data nobody uses, so the list of names is only in the DLL if some code still reads it.
       - name: The renderer looks up no function by name while the game runs
         shell: cmd
         run: findstr /m "GetRasterStatus" pronto\arcspot_motor.dll && exit /b 1 || exit /b 0

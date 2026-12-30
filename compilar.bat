@@ -54,7 +54,7 @@ set "FONTES=motor\direct3d\entrada.cpp motor\direct3d\dispositivo.cpp motor\dire
 set "FONTES=%FONTES% motor\placa.cpp motor\tradutor.cpp motor\fixa.cpp motor\formatos.cpp"
 if not exist build\motor mkdir build\motor
 if exist pronto\arcspot_motor.dll del pronto\arcspot_motor.dll
-cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD %FONTES% /Fobuild\motor\ /Fepronto\arcspot_motor.dll /link /DEF:motor\direct3d\arcspot_motor.def /IMPLIB:build\motor\arcspot_motor.lib user32.lib dxguid.lib
+cl /nologo /std:c++17 /utf-8 /O2 /Gw /MT /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD %FONTES% /Fobuild\motor\ /Fepronto\arcspot_motor.dll /link /DEF:motor\direct3d\arcspot_motor.def /IMPLIB:build\motor\arcspot_motor.lib user32.lib dxguid.lib
 if errorlevel 1 goto erro
 
 echo [5/6] Launcher: ArcspotLauncher.exe
