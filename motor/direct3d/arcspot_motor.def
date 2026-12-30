@@ -1,0 +1,3 @@
+LIBRARY arcspot_motor
+EXPORTS
+    Direct3DCreate9 = arcspot_Direct3DCreate9

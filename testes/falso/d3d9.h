@@ -17,7 +17,7 @@ struct IDirect3DVertexDeclaration9;
 struct IDirect3DIndexBuffer9;
 struct IDirect3DVolumeTexture9;
 enum D3DBACKBUFFER_TYPE : unsigned { D3DBACKBUFFER_TYPE_ZERO = 0 };
-enum D3DDEVTYPE : unsigned { D3DDEVTYPE_ZERO = 0 };
+enum D3DDEVTYPE : unsigned { D3DDEVTYPE_ZERO, D3DDEVTYPE_HAL };
 enum D3DPRIMITIVETYPE : unsigned { D3DPRIMITIVETYPE_ZERO = 0 };
 enum D3DRENDERSTATETYPE : unsigned { D3DRENDERSTATETYPE_ZERO = 0 };
 enum D3DSTATEBLOCKTYPE : unsigned { D3DSTATEBLOCKTYPE_ZERO = 0 };
@@ -25,6 +25,7 @@ enum D3DTEXTURESTAGESTATETYPE : unsigned { D3DTEXTURESTAGESTATETYPE_ZERO = 0 };
 typedef unsigned int D3DCOLOR;
 #define D3D_OK ((HRESULT)0)
 #define D3DERR_WASSTILLDRAWING ((HRESULT)0x8876021Cu)
+#define D3DERR_DRIVERINTERNALERROR ((HRESULT)0x88760827u)
 #define D3DERR_NOTAVAILABLE ((HRESULT)0x8876086Au)
 #define D3DERR_INVALIDCALL ((HRESULT)0x8876086Cu)
 #define D3DERR_DEVICELOST ((HRESULT)0x88760868u)
@@ -93,6 +94,8 @@ struct IDirect3DVolumeTexture9 : IDirect3DBaseTexture9 {
 };
 enum D3DTRANSFORMSTATETYPE : unsigned { D3DTS_VIEW = 2 };
 struct D3DMATRIX { float m[4][4]; };
+struct D3DADAPTER_IDENTIFIER9 { char Description[512]; };
+enum { D3DSWAPEFFECT_DISCARD = 1, D3D_SDK_VERSION = 32, D3DCREATE_FPU_PRESERVE = 2, D3DCREATE_MULTITHREADED = 4, D3DCREATE_HARDWARE_VERTEXPROCESSING = 0x40 };
 struct D3DRECT { LONG x1, y1, x2, y2; };
 struct IDirect3DTexture9 : IDirect3DBaseTexture9 {
     virtual HRESULT GetSurfaceLevel(UINT,IDirect3DSurface9**) = 0;
@@ -113,9 +116,9 @@ struct IDirect3DVertexDeclaration9 : IUnknown { virtual HRESULT GetDeclaration(D
 struct IDirect3D9 : IUnknown {
     virtual void vago_RegisterSoftwareDevice() { __builtin_trap(); }
     virtual void vago_GetAdapterCount() { __builtin_trap(); }
-    virtual void vago_GetAdapterIdentifier() { __builtin_trap(); }
-    virtual void vago_GetAdapterModeCount() { __builtin_trap(); }
-    virtual void vago_EnumAdapterModes() { __builtin_trap(); }
+    virtual HRESULT GetAdapterIdentifier(UINT,DWORD,D3DADAPTER_IDENTIFIER9*) NAO_DA
+    virtual UINT GetAdapterModeCount(UINT,D3DFORMAT) { return 7; }
+    virtual HRESULT EnumAdapterModes(UINT,D3DFORMAT,UINT,D3DDISPLAYMODE*) NAO_DA
     virtual HRESULT GetAdapterDisplayMode(UINT,D3DDISPLAYMODE*) = 0;
     virtual void vago_CheckDeviceType() { __builtin_trap(); }
     virtual void vago_CheckDeviceFormat() { __builtin_trap(); }

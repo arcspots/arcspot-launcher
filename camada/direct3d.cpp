@@ -9,6 +9,7 @@
 #include "captura.h"
 #include "escala.h"
 #include "funcoes_d3d9.h"
+#include "motor_proprio.h"
 #include "quadro.h"
 #include "raio_x.h"
 #include "reflexo.h"
@@ -55,6 +56,7 @@ HRESULT apresentar(IDirect3DDevice9* d, IDirect3DSurface9* tela, Chamar chamar) 
     const double entrou = agora_ms();
     const HRESULT hr = chamar();
     depois_de_apresentar(hr, entrou, agora_ms());
+    motor_proprio().entregou(d, hr);
     if (primeiro) registrar("primeiro quadro: entregue");
     primeiro = false;
     return hr;
@@ -126,6 +128,7 @@ std::string descobrir_api(void* device, std::string& onde) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     if (arquivo == "d3d9.dll") return GetModuleHandleW(L"d3d9on12.dll") ? "DirectX 12 (9on12)" : "DirectX 9";
+    if (arquivo == "arcspot_motor.dll") return "ARCSPOT";
     return arquivo == "vulkan.dll" ? "Vulkan" : arquivo;
 }
 
@@ -355,6 +358,7 @@ HRESULT STDMETHODCALLTYPE nosso_CreateDevice(Capa* eu, UINT placa, D3DDEVTYPE ti
             escala().devolver_pedido(pp);
         }
     }
+    if (motor_proprio().e_o(d3d)) hr = motor_proprio().criou(hr, placa, tipo, janela, flags, pp, pedido, saida);
     receber_device(hr, saida, pp, flags);
     return hr;
 }
@@ -367,12 +371,28 @@ HRESULT STDMETHODCALLTYPE nosso_CreateDeviceEx(Capa* eu, UINT placa, D3DDEVTYPE 
     return hr;
 }
 
-void** tabela_do_d3d() {
-    static void** const t = fazer_tabela(kD3D_total, {
+const std::vector<Nossa>& nossas_do_d3d() {
+    static const std::vector<Nossa> lista = {
         {kQueryInterface, reinterpret_cast<void*>(&nosso_QueryInterface)},
         {kD3D_CreateDevice, reinterpret_cast<void*>(&nosso_CreateDevice)},
         {kD3D_CreateDeviceEx, reinterpret_cast<void*>(&nosso_CreateDeviceEx)},
-    });
+    };
+    return lista;
+}
+
+void** tabela_do_d3d() {
+    static void** const t = fazer_tabela(kD3D_total, nossas_do_d3d());
+    return t;
+}
+
+// Com o motor próprio, quem conta ao jogo o nome da placa e os modos do monitor é o Direct3D de sempre: assim o
+// jogo não acha que a placa mudou, e guarda as opções de vídeo.
+void** tabela_do_d3d_do_motor() {
+    static void** const t = [] {
+        std::vector<Nossa> todas = nossas_do_d3d();
+        todas.insert(todas.end(), motor_proprio().perguntas_sobre_a_placa().begin(), motor_proprio().perguntas_sobre_a_placa().end());
+        return fazer_tabela(kD3D_total, todas);
+    }();
     return t;
 }
 
@@ -423,6 +443,10 @@ IDirect3D9* WINAPI nosso_Create9(UINT versao) {
     IDirect3D9* d3d = g_create9(versao);
     registrar(d3d ? "Direct3DCreate9: ok" : "ERRO: Direct3DCreate9 falhou");
     conhecer_monitor(d3d);
+    if (IDirect3D9* const motor = motor_proprio().abrir(d3d)) {
+        d3d->Release();  // o motor guardou uma referência dele
+        return vestir_como(motor, tabela_do_d3d_do_motor());
+    }
     return vestir_como(d3d, tabela_do_d3d());
 }
 

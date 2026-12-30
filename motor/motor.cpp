@@ -10,6 +10,7 @@
 namespace arc {
 
 struct Motor::Interno : Comum {
+    Gravacao g;
     std::unique_ptr<Gravador> principal;
     VkQueryPool relogio = VK_NULL_HANDLE;
     Numeros numeros;
@@ -26,7 +27,6 @@ struct Motor::Interno : Comum {
 
     Buffer caixa;                  // por onde o conteúdo passa até a placa
     VkDeviceSize na_caixa = 0;
-    VkFormat formato24 = VK_FORMAT_D24_UNORM_S8_UINT;
 
     void preparar() {
         principal = std::make_unique<Gravador>(*this);
@@ -34,109 +34,26 @@ struct Motor::Interno : Comum {
             const VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_TIMESTAMP, 2, 0};
             Placa::exigir(v.CreateQueryPool(v.d, &qi, nullptr, &relogio), "vkCreateQueryPool");
         }
-        if (!v.aceita(formato24, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) formato24 = VK_FORMAT_D32_SFLOAT_S8_UINT;
-        criar_moldes();
-        amostrador(kLeituraDeFabrica);  // o número 0, para os lugares sem textura
+        principal->preparar_vazios();
         caixa = v.buffer(16u << 20, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Placa::Onde::kEscrever);
-        zeros = v.buffer(256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, Placa::Onde::kEscrever);
-        std::memset(zeros.memoria, 0, 256);
-        principal->comecar_comandos();
-        for (uint32_t i = 0; i < 3; ++i) {
-            const Recurso r = {0, kTextura + i, 1, 1, 1, 1, 0, 21, 0, 0, 0};
-            nadas[i] = v.imagem(molde_da_imagem(r, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
-            principal->mudar(nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, kGeral);
-            limpar_imagem(nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, 1);
-            nada[i] = vista(nadas[i], r, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, {});
-            principal->mudar(nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, kGeral, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
-    }
-
-    static VkImageCreateInfo molde_da_imagem(const Recurso& r, VkFormat f, VkImageUsageFlags uso) {
-        VkImageCreateInfo i = {};
-        i.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        i.flags = r.classe == kCubo ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-        i.imageType = r.classe == kVolume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-        i.format = f;
-        i.extent = {r.largura, r.classe == kCubo ? r.largura : r.altura, r.classe == kVolume ? std::max(1u, r.fatias) : 1u};
-        i.mipLevels = std::max(1u, r.niveis);
-        i.arrayLayers = r.classe == kCubo ? 6 : 1;
-        i.samples = VK_SAMPLE_COUNT_1_BIT;
-        i.tiling = VK_IMAGE_TILING_OPTIMAL;
-        i.usage = uso;
-        i.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        i.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        return i;
-    }
-    std::vector<VkImageView> vistas;
-    // A imagem inteira para ler, ou uma parte dela (`parte` >= 0) para desenhar.
-    VkImageView vista(VkImage i, const Recurso& r, VkFormat f, VkImageAspectFlags aspecto, VkComponentMapping troca, int parte = -1) {
-        const uint32_t niveis = std::max(1u, r.niveis), p = static_cast<uint32_t>(std::max(parte, 0));
-        VkImageViewCreateInfo vi = {};
-        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        vi.image = i;
-        vi.viewType = parte >= 0 ? VK_IMAGE_VIEW_TYPE_2D : r.classe == kCubo ? VK_IMAGE_VIEW_TYPE_CUBE : r.classe == kVolume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
-        vi.format = f;
-        vi.components = troca;
-        vi.subresourceRange = parte >= 0 ? VkImageSubresourceRange{aspecto, p % niveis, 1, p / niveis, 1}
-                                         : VkImageSubresourceRange{aspecto, 0, niveis, 0, r.classe == kCubo ? 6u : 1u};
-        VkImageView w = VK_NULL_HANDLE;
-        Placa::exigir(v.CreateImageView(v.d, &vi, nullptr, &w), "vkCreateImageView");
-        vistas.push_back(w);
-        return w;
-    }
-    void limpar_imagem(VkImage i, VkImageAspectFlags aspecto, float alfa) {
-        const VkImageSubresourceRange tudo = {aspecto, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
-        if (aspecto & VK_IMAGE_ASPECT_DEPTH_BIT) {
-            const VkClearDepthStencilValue zero = {0, 0};
-            v.CmdClearDepthStencilImage(principal->c, i, kGeral, &zero, 1, &tudo);
-        } else {
-            const VkClearColorValue cor = {{0, 0, 0, alfa}};
-            v.CmdClearColorImage(principal->c, i, kGeral, &cor, 1, &tudo);
-        }
     }
 
     void criar(const Recurso& r, const uint8_t* extra, size_t n) {
-        coisas.emplace_back();
-        Coisa& o = coisas.back();
+        Coisa& o = coisas.mais_um();
+        o.r = r;
         switch (r.classe) {
             case kVertices: case kIndices:
                 if (!r.largura) return;
                 o.buffer = deposito(r.largura);
-                if (r.formato == 102) o.indice = VK_INDEX_TYPE_UINT32;
+                if (r.formato == 102) o.buffer.indice = VK_INDEX_TYPE_UINT32;
                 return;
             case kFormatoDeVertice:
-                o.elementos.resize(n / sizeof(Elemento));
-                if (n >= sizeof(Elemento)) std::memcpy(o.elementos.data(), extra, o.elementos.size() * sizeof(Elemento));
-                while (!o.elementos.empty() && o.elementos.back().fluxo >= kFluxos) o.elementos.pop_back();  // o marcador do fim
-                o.serve = true;
+                ler_elementos(o, extra, n);
                 return;
-            case kShaderV: case kShaderP: {
-                std::vector<uint32_t> codigo(n / 4);
-                if (!codigo.empty()) std::memcpy(codigo.data(), extra, codigo.size() * 4);
-                const std::string erro = examinar(codigo.data(), codigo.size(), o.shader);
-                o.serve = erro.empty() && o.shader.dos_pontos == (r.classe == kShaderP);
-                if (!o.serve) problema("um shader usa algo que o motor nao conhece: " + erro);
-                return;
-            }
+            case kShaderV: case kShaderP: criar_shader(o, extra, n); return;
             default: break;
         }
-        o.formato = formato_de(r.formato);
-        if (o.formato.f == VK_FORMAT_D24_UNORM_S8_UINT) o.formato.f = formato24;
-        if (o.formato.f == VK_FORMAT_UNDEFINED) return problema("um formato que o motor nao conhece: " + nome_do_formato(r.formato));
-        if (r.amostras > 1) problema("um alvo com antisserrilhado (MSAA), que o motor desenha sem");
-        o.alvo = e_alvo(r) || o.formato.profundidade;
-        VkImageUsageFlags uso = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        if (o.alvo && o.formato.profundidade) uso |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-        if (o.alvo && !o.formato.profundidade) uso |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        if (r.classe == kFolha) uso |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        o.imagem = v.imagem(molde_da_imagem(r, o.formato.f, uso));
-        const VkImageAspectFlags aspecto = aspecto_de(o);
-        o.leitura = vista(o.imagem, r, o.formato.f, aspecto & ~static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_STENCIL_BIT), o.formato.leitura);
-        if (o.alvo) {
-            const uint32_t partes = std::max(1u, r.niveis) * (r.classe == kCubo ? 6 : 1);
-            for (uint32_t i = 0; i < partes; ++i) o.partes.push_back(vista(o.imagem, r, o.formato.f, aspecto, {}, static_cast<int>(i)));
-        }
-        principal->mudar(o.imagem, aspecto, VK_IMAGE_LAYOUT_UNDEFINED, kGeral);
+        if (criar_imagem(o)) principal->mudar(o.imagem, aspecto_de(o), VK_IMAGE_LAYOUT_UNDEFINED, kGeral);
     }
     // Os vértices e os índices do jogo moram juntos em buffers grandes: trocar de um para outro vira só uma
     // conta, sem pedido ao driver.
@@ -215,8 +132,8 @@ struct Motor::Interno : Comum {
 
     void terminar_carga() {
         for (size_t i = 0; i < coisas.size(); ++i) {
-            const Recurso& r = g.recursos[i];
             Coisa& o = coisas[i];
+            const Recurso& r = o.r;
             if (!o.imagem || o.alvo) continue;
             if (!o.cheias) {  // nada veio no arquivo: zeros, em vez do que sobrou na memória da placa
                 const uint32_t faces = r.classe == kCubo ? 6 : 1;
@@ -228,7 +145,14 @@ struct Motor::Interno : Comum {
         }
         for (Versao& e : g.versoes) {
             Lugar b = e.id == e.original ? coisas[e.id - 1].buffer : Lugar();
-            if (!b.b && !e.bytes.empty()) b = versoes[e.id] = deposito(e.bytes.size());
+            if (!b.b && !e.bytes.empty()) {
+                b = deposito(e.bytes.size());
+                b.indice = coisas[e.original - 1].buffer.indice;
+                if (e.id > kPrimeiraVersao) {
+                    while (versoes.size() < e.id - kPrimeiraVersao) versoes.mais_um();
+                    versoes[e.id - kPrimeiraVersao - 1] = b;
+                }
+            }
             if (b.b) {
                 principal->barreira();
                 encher_buffer(b, e.bytes.data(), e.bytes.size());
@@ -241,8 +165,9 @@ struct Motor::Interno : Comum {
 
     // Os alvos como estavam quando o quadro começou; os que não vieram no arquivo, em zero.
     void repor() {
-        for (const Coisa& o : coisas) {
-            if (o.imagem && o.alvo && !o.cheias) limpar_imagem(o.imagem, aspecto_de(o), 0);
+        for (size_t i = 0; i < coisas.size(); ++i) {
+            const Coisa& o = coisas[i];
+            if (o.imagem && o.alvo && !o.cheias) principal->limpar_imagem(o.imagem, aspecto_de(o), 0);
         }
         for (const Antes& a : antes) v.CmdCopyBufferToImage(principal->c, a.de, a.para, kGeral, 1, &a.pedaco);
         principal->barreira();
@@ -336,6 +261,7 @@ struct Motor::Interno : Comum {
                 fatias.push_back(std::make_unique<Fatia>());
                 fatias.back()->gravador = std::make_unique<Gravador>(*this);
                 fatias.back()->gravador->envia_sozinho = false;
+                fatias.back()->gravador->numeros_dos_pedidos = g.numeros.data();
             }
             Fatia& f = *fatias[usadas];
             f.erro = nullptr;
@@ -402,7 +328,7 @@ struct Motor::Interno : Comum {
         ImagemGravada i;
         const Superficie s = do_alvo_atual ? principal->estado.alvo[0] : Superficie{1, 0, 0};
         if (!s.id || coisas.empty() || !coisas[s.id - 1].imagem || coisas[s.id - 1].formato.profundidade) return i;
-        const Recurso& r = g.recursos[s.id - 1];
+        const Recurso& r = coisas[s.id - 1].r;
         const VkExtent2D t = tamanho_de(s);
         i.largura = t.width;
         i.altura = t.height;
@@ -438,14 +364,7 @@ struct Motor::Interno : Comum {
         v.DeviceWaitIdle(v.d);
         fatias.clear();
         principal.reset();
-        for (const auto& p : pipelines) v.DestroyPipeline(v.d, p.second.p, nullptr);
-        for (const auto& m : modulos) v.DestroyShaderModule(v.d, m.second, nullptr);
-        for (VkDescriptorPool p : panelas) v.DestroyDescriptorPool(v.d, p, nullptr);
-        for (VkSampler s : amostradores) v.DestroySampler(v.d, s, nullptr);
-        for (VkImageView w : vistas) v.DestroyImageView(v.d, w, nullptr);
-        v.DestroyPipelineLayout(v.d, molde, nullptr);
-        v.DestroyDescriptorSetLayout(v.d, molde_das_texturas, nullptr);
-        v.DestroyDescriptorSetLayout(v.d, molde_dos_ajustes, nullptr);
+        soltar_tudo();
         v.DestroyQueryPool(v.d, relogio, nullptr);
     }
 };
@@ -484,8 +403,8 @@ std::string Motor::carregar(std::FILE* f) {
         std::string erro = ler_gravacao(f, i_->g, quem);
         if (erro.empty() && (i_->g.recursos.empty() || i_->g.recursos[0].classe != kTela)) erro = "o quadro nao comeca pela tela";
         if (!erro.empty()) return erro;
-        for (const Versao& e : i_->g.versoes) i_->original[e.id] = e.original;
         i_->terminar_carga();
+        i_->principal->numeros_dos_pedidos = i_->g.numeros.data();
         return erro;
     });
 }

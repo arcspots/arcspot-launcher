@@ -78,6 +78,8 @@ struct Falso {
     HMODULE exe = nullptr;
     std::map<std::wstring, std::wstring> ini;  // "secao/nome" -> valor
     int gravacoes_no_ini = 0;
+    void* dll_do_motor = nullptr;  // o Direct3DCreate9 da arcspot_motor.dll, se ela existe
+    int dlls_abertas = 0;
     DWORD thread = 4000;  // a thread que está "rodando" agora
     // Quem o Windows diz que trabalhou, em ms desde que nasceu. O jogo é o programa 42.
     struct Quem { DWORD numero; const wchar_t* nome; double ms; double nasceu = 0; bool protegido = false; };
@@ -236,7 +238,10 @@ inline HMODULE GetModuleHandleW(LPCWSTR nome) {
     return g_falso.com_9on12 && !wcscmp(nome, L"d3d9on12.dll") ? reinterpret_cast<HMODULE>(8) : nullptr;
 }
 
-inline FARPROC GetProcAddress(HMODULE, const char* nome) {
+#define DLL_DO_MOTOR (reinterpret_cast<HMODULE>(6))
+inline HMODULE LoadLibraryW(LPCWSTR) { ++g_falso.dlls_abertas; return g_falso.dll_do_motor ? DLL_DO_MOTOR : nullptr; }
+inline FARPROC GetProcAddress(HMODULE m, const char* nome) {
+    if (m == DLL_DO_MOTOR) return !strcmp(nome, "Direct3DCreate9") ? reinterpret_cast<FARPROC>(g_falso.dll_do_motor) : nullptr;
     return !strcmp(nome, "GetThreadDescription") ? reinterpret_cast<FARPROC>(&descricao_falsa) : nullptr;
 }
 
@@ -256,6 +261,18 @@ struct IMAGE_IMPORT_BY_NAME { WORD Hint; char Name[1]; };
 static_assert(sizeof(void*) == 4, "compile com -m32: o GTA IV e de 32 bits");
 static_assert(sizeof(IMAGE_DOS_HEADER) == 64 && sizeof(IMAGE_NT_HEADERS) == 248 && sizeof(IMAGE_IMPORT_DESCRIPTOR) == 20,
               "tem que bater com o formato real");
+
+// ---------------------------------------------------------------- janelas
+
+#define WS_POPUP 0x80000000u
+#define MB_OK 0u
+#define MB_ICONWARNING 0x30u
+#define MB_TOPMOST 0x40000u
+#define MB_SETFOREGROUND 0x10000u
+inline HWND CreateWindowExW(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, void*, void*, void*) { return reinterpret_cast<HWND>(3); }
+inline BOOL DestroyWindow(HWND) { return TRUE; }
+inline int MessageBoxW(HWND, LPCWSTR, LPCWSTR, UINT) { return 1; }
+inline BOOL TerminateProcess(HANDLE, UINT) { return TRUE; }
 
 // ---------------------------------------------------------------- erros do programa
 

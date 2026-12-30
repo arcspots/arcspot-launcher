@@ -1,5 +1,5 @@
 @echo off
-rem Compila a camada (z_arcspot.asi, 32 bits), o repetidor de quadros e o launcher. Pode dar dois cliques: ele acha o Visual Studio.
+rem Compila a camada (z_arcspot.asi, 32 bits), o motor proprio, o repetidor de quadros e o launcher. Pode dar dois cliques: ele acha o Visual Studio.
 setlocal
 cd /d "%~dp0"
 if not exist build mkdir build
@@ -20,7 +20,7 @@ if /i not "%VSCMD_ARG_TGT_ARCH%"=="x86" goto sem_vs
 :camada
 where fxc >nul 2>nul
 if errorlevel 1 goto sem_fxc
-echo [1/5] Efeitos: efeitos.hlsl
+echo [1/6] Efeitos: efeitos.hlsl
 fxc /nologo /O3 /T vs_3_0 /E vertices_da_tela /Vn kEfeitosVS /Fh build\efeitos_vs.h camada\efeitos.hlsl
 if errorlevel 1 goto erro
 fxc /nologo /O3 /T ps_3_0 /E pixels_da_tela /Vn kEfeitosPS /Fh build\efeitos_ps.h camada\efeitos.hlsl
@@ -28,19 +28,19 @@ if errorlevel 1 goto erro
 fxc /nologo /O3 /T ps_3_0 /E pixels_ampliados /Vn kAmpliarPS /Fh build\efeitos_ampliar_ps.h camada\efeitos.hlsl
 if errorlevel 1 goto erro
 
-echo [2/5] Camada: z_arcspot.asi
+echo [2/6] Camada: z_arcspot.asi
 rem Um por um, de proposito: um arquivo esquecido de uma versao velha nao entra.
 set "FONTES=camada\entrada.cpp camada\direct3d.cpp camada\capa.cpp camada\quadro.cpp"
 set "FONTES=%FONTES% camada\efeitos.cpp camada\placa.cpp camada\arquivos.cpp camada\queda.cpp"
 set "FONTES=%FONTES% camada\raio_x.cpp camada\linha_do_tempo.cpp camada\escala.cpp camada\diagnostico.cpp"
-set "FONTES=%FONTES% camada\captura.cpp camada\reflexo.cpp camada\sombras.cpp camada\processador.cpp"
+set "FONTES=%FONTES% camada\captura.cpp camada\reflexo.cpp camada\sombras.cpp camada\processador.cpp camada\motor_proprio.cpp"
 if exist pronto\z_arcspot.asi del pronto\z_arcspot.asi
 cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Ibuild /LD %FONTES% /Fobuild\ /Fepronto\z_arcspot.asi /link /IMPLIB:build\arcspot.lib user32.lib
 if errorlevel 1 goto erro
 dumpbin /nologo /headers pronto\z_arcspot.asi | findstr /c:"machine (x86)" >nul
 if errorlevel 1 goto erro_bits
 
-echo [3/5] Repetidor: ArcspotRepetir.exe
+echo [3/6] Repetidor: ArcspotRepetir.exe
 rem Tambem em 32 bits: ele abre a mesma vulkan.dll que o jogo usa.
 set "FONTES=repetidor\principal.cpp repetidor\repetir.cpp repetidor\leitura.cpp repetidor\relatorio.cpp"
 set "FONTES=%FONTES% motor\motor.cpp motor\placa.cpp motor\tradutor.cpp motor\fixa.cpp motor\formatos.cpp"
@@ -49,13 +49,21 @@ if exist pronto\ArcspotRepetir.exe del pronto\ArcspotRepetir.exe
 cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /DUNICODE /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN %FONTES% /Fobuild\repetidor\ /Fepronto\ArcspotRepetir.exe /link /LARGEADDRESSAWARE user32.lib ole32.lib windowscodecs.lib
 if errorlevel 1 goto erro
 
-echo [4/5] Launcher: ArcspotLauncher.exe
+echo [4/6] Motor proprio: arcspot_motor.dll
+set "FONTES=motor\direct3d\entrada.cpp motor\direct3d\dispositivo.cpp motor\direct3d\objetos.cpp repetidor\leitura.cpp"
+set "FONTES=%FONTES% motor\placa.cpp motor\tradutor.cpp motor\fixa.cpp motor\formatos.cpp"
+if not exist build\motor mkdir build\motor
+if exist pronto\arcspot_motor.dll del pronto\arcspot_motor.dll
+cl /nologo /std:c++17 /utf-8 /O2 /MT /EHsc /W4 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /LD %FONTES% /Fobuild\motor\ /Fepronto\arcspot_motor.dll /link /DEF:motor\direct3d\arcspot_motor.def /IMPLIB:build\motor\arcspot_motor.lib user32.lib dxguid.lib
+if errorlevel 1 goto erro
+
+echo [5/6] Launcher: ArcspotLauncher.exe
 set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto sem_csc
 "%CSC%" /nologo /codepage:65001 /optimize+ /target:winexe /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:pronto\ArcspotLauncher.exe launcher\*.cs
 if errorlevel 1 goto erro
 
-echo [5/5] Analisador: arcspot-analisar.exe
+echo [6/6] Analisador: arcspot-analisar.exe
 rem O zip da versao ja traz ele pronto, porque quase ninguem tem o Rust. Sem o zip, compila se houver o Rust.
 rem Se nao der, o resto funciona igual: so o botao Analisar quadro avisa que falta.
 if exist pronto\arcspot-analisar.exe del pronto\arcspot-analisar.exe

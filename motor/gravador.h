@@ -10,7 +10,7 @@ namespace arc {
 struct Gravador {
     Comum& comum;
     Placa& v = comum.v;
-    const Gravacao& g = comum.g;
+    const uint8_t* numeros_dos_pedidos = nullptr;  // onde estão os argumentos da lista atual
     Numeros numeros;
     bool envia_sozinho = true;  // manda para a placa no meio do quadro; falso quando outro cuida da ordem
 
@@ -98,6 +98,33 @@ struct Gravador {
         v.CmdPipelineBarrier2(c, &di);
     }
 
+    void limpar_imagem(VkImage i, VkImageAspectFlags aspecto, float alfa) {
+        const VkImageSubresourceRange tudo = {aspecto, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
+        if (aspecto & VK_IMAGE_ASPECT_DEPTH_BIT) {
+            const VkClearDepthStencilValue zero = {0, 0};
+            v.CmdClearDepthStencilImage(c, i, kGeral, &zero, 1, &tudo);
+        } else {
+            const VkClearColorValue cor = {{0, 0, 0, alfa}};
+            v.CmdClearColorImage(c, i, kGeral, &cor, 1, &tudo);
+        }
+    }
+    // O que não depende de nenhum quadro. Os comandos ficam por enviar.
+    void preparar_vazios() {
+        if (!v.aceita(comum.formato24, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) comum.formato24 = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        comum.criar_moldes();
+        comum.amostrador(kLeituraDeFabrica);  // o número 0, para os lugares sem textura
+        comum.zeros = v.buffer(256, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, Placa::Onde::kEscrever);
+        std::memset(comum.zeros.memoria, 0, 256);
+        comecar_comandos();
+        for (uint32_t i = 0; i < 3; ++i) {
+            const Recurso r = {0, kTextura + i, 1, 1, 1, 1, 0, 21, 0, 0, 0};
+            comum.nadas[i] = v.imagem(Comum::molde_da_imagem(r, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT));
+            mudar(comum.nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, kGeral);
+            limpar_imagem(comum.nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, 1);
+            comum.nada[i] = comum.vista(comum.nadas[i], r, VK_FORMAT_B8G8R8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, {});
+            mudar(comum.nadas[i], VK_IMAGE_ASPECT_COLOR_BIT, kGeral, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+    }
 
     // ------------------------------------------------------------ o que muda a cada desenho
 
@@ -121,7 +148,7 @@ struct Gravador {
         }
         if (pedaco < pedacos.size()) return;
         const VkBufferUsageFlags uso = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-        const Pedaco p = {comum.buffer_novo(std::max(kPedaco, n), uso, Placa::Onde::kEscreverSempre), comum.conjunto(comum.molde_dos_ajustes)};
+        const Pedaco p = {comum.buffer_novo(std::max(comum.pedaco_novo, n), uso, Placa::Onde::kEscreverSempre), comum.conjunto(comum.molde_dos_ajustes)};
         const VkDescriptorBufferInfo bi[] = {{p.b.b, 0, (kNossosDosVertices + kAjustesDosVertices) * 16}, {p.b.b, 0, (kNossosDosPontos + kAjustesDosPontos) * 16}};
         VkWriteDescriptorSet w[2] = {};
         for (uint32_t i = 0; i < 2; ++i) {
@@ -150,6 +177,7 @@ struct Gravador {
         VkDescriptorSet& s = texturas_minhas[t];
         return s ? s : s = comum.texturas(t);
     }
+    uint32_t geracao = 0;  // do Comum, quando a cópia começou
     std::unordered_map<Chave, Comum::Pronto, Embaralhar> pipelines_meus;
     const Comum::Pronto& pipeline(const Chave& k) {
         Comum::Pronto& p = pipelines_meus[k];
@@ -181,7 +209,7 @@ struct Gravador {
     } estado = {};
     uint32_t sujo = kTudo;
 
-    void estado_de_fabrica() {
+    static void de_fabrica(Estado& estado) {
         estado = Estado();
         const std::pair<uint32_t, uint32_t> comeco[] = {
             {rsZ, 1}, {rsPreencher, 3}, {rsZEscreve, 1}, {rsOrigem, 2}, {rsDestino, 1}, {rsCorte, 3}, {rsZCompara, 4}, {rsAlfaCompara, 8}, {rsEstencilFalha, 1},
@@ -196,6 +224,9 @@ struct Gravador {
         for (JeitoDeLer& j : estado.ler) j = kLeituraDeFabrica;
         for (Fluxo& f : estado.fluxo) f.frequencia = 1;
         estado.mundo = estado.vista = estado.projecao = kIdentidade;
+    }
+    void estado_de_fabrica() {
+        de_fabrica(estado);
         sujo = kTudo;
     }
 
@@ -203,6 +234,7 @@ struct Gravador {
         switch (rs) {
             case rsZ: case rsZEscreve: case rsZCompara: case rsEstencil: case rsEstencilFalha: case rsEstencilZ: case rsEstencilPassa: case rsEstencilCompara:
             case rsEstencilValor: case rsEstencilLe: case rsEstencilEscreve: case rsDoisLados: case rsVerso: case rsVerso + 1: case rsVerso + 2: case rsVerso + 3:
+            case rsInclinado: case rsAfastado:
                 return kFundo;
             case rsCorte: return kLado;
             case rsRecorte: return kJanela;
@@ -231,7 +263,7 @@ struct Gravador {
         VkBuffer fluxo[kFluxos + 1] = {}, indices = VK_NULL_HANDLE;
         VkDeviceSize em[kFluxos + 1] = {}, passo[kFluxos + 1] = {};
         VkIndexType tipo_dos_indices = VK_INDEX_TYPE_UINT16;
-        uint32_t figura = ~0u, fundo[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
+        uint32_t figura = ~0u, fundo[10] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
     } ligado;
     uint32_t fluxos_lidos = 0;  // pelo pipeline ligado
     uint32_t inicio_v = 0, inicio_p = 0, dono_dos_v = 0, dono_dos_p = 0;
@@ -243,8 +275,29 @@ struct Gravador {
         sujo |= kPipeline | kFundo | kJanela | kCorFixa | kLado | kSujoFluxos | kSujoIndices;
     }
 
+    // As contagens de pontos em andamento. No Vulkan só cabe uma pergunta de cada vez, dentro de uma etapa só:
+    // cada trecho vira uma pergunta, somada em todas as contagens abertas nele.
+    std::vector<uint32_t> contando;
+    uint32_t pergunta = Comum::kSemPergunta;
+    void abrir_pergunta() {
+        if (contando.empty() || pergunta != Comum::kSemPergunta) return;
+        pergunta = comum.pergunta_nova(contando);
+        if (pergunta != Comum::kSemPergunta) v.CmdBeginQuery(c, comum.pontos, pergunta, VK_QUERY_CONTROL_PRECISE_BIT);
+    }
+    void fechar_pergunta() {
+        if (pergunta != Comum::kSemPergunta) v.CmdEndQuery(c, comum.pontos, pergunta);
+        pergunta = Comum::kSemPergunta;
+    }
+    void contar(uint32_t qual, bool comeca) {
+        if (aberta) fechar_pergunta();
+        if (comeca) contando.push_back(qual);
+        else contando.erase(std::remove(contando.begin(), contando.end(), qual), contando.end());
+        if (aberta) abrir_pergunta();
+    }
+
     void fechar_etapa() {
         if (!aberta) return;
+        fechar_pergunta();
         v.CmdEndRendering(c);
         aberta = false;
         barreira();
@@ -284,6 +337,7 @@ struct Gravador {
         }
         v.CmdBeginRendering(c, &ri);
         aberta = true;
+        abrir_pergunta();
         ++numeros.etapas;
         sujo |= kJanela | kPipeline;
         return true;
@@ -346,6 +400,7 @@ struct Gravador {
         if (!de.id || !para.id) return;
         const Comum::Coisa &a = comum.coisas[de.id - 1], &b = comum.coisas[para.id - 1];
         if (!a.imagem || !b.imagem) return;
+        if (comum.ao_vivo && (!a.geral || !b.geral)) return comum.problema("uma copia entre texturas comuns");
         if (a.formato.profundidade || b.formato.profundidade) return comum.problema("uma copia de profundidade");
         fechar_etapa();
         const auto canto = [&](const Superficie& s, size_t em) {
@@ -522,7 +577,7 @@ struct Gravador {
             }
             const uint32_t id = estado.textura[i], forma = s.formas[n];
             const uint32_t classe = kTextura + forma - 2;  // plana, cubo e volume, na mesma ordem
-            const bool existe = id && comum.coisas[id - 1].leitura && g.recursos[id - 1].classe == classe;
+            const bool existe = id && comum.coisas[id - 1].leitura && comum.coisas[id - 1].r.classe == classe;
             if (!amostrador_de[i]) amostrador_de[i] = comum.amostrador(estado.ler[i]) + 1;
             t[i] = (existe ? id + 3 : forma - 1) << 8 | (amostrador_de[i] - 1);
             if (existe && comum.coisas[id - 1].alvo) alvos_lidos.push_back(id - 1);
@@ -552,7 +607,7 @@ struct Gravador {
         for (uint32_t i = 0; i < 4; ++i) {
             if (!comum.parte_de(estado.alvo[i])) continue;
             const Formato& f = comum.coisas[estado.alvo[i].id - 1].formato;
-            const uint32_t d3d = g.recursos[estado.alvo[i].id - 1].formato;
+            const uint32_t d3d = comum.coisas[estado.alvo[i].id - 1].r.formato;
             k.cores[i] = static_cast<uint32_t>(f.f) | (d3d == 22 || d3d == 33 ? 1u << 31 : 0);
             if (i == 0 && k.teste_de_alfa != 8) k.bits_do_alfa = f.bits_do_alfa;
         }
@@ -564,7 +619,7 @@ struct Gravador {
     void ajustar_fundo() {
         const uint32_t* rs = estado.rs;
         const bool tem = comum.parte_de(estado.fundo) != VK_NULL_HANDLE, z = tem && rs[rsZ], estencil = tem && rs[rsEstencil];
-        uint32_t (&antes_)[8] = ligado.fundo;
+        uint32_t (&antes_)[10] = ligado.fundo;
         const auto mudou = [&](size_t qual, uint32_t valor) { return antes_[qual] != valor ? antes_[qual] = valor, true : false; };
         if (mudou(0, z)) v.CmdSetDepthTestEnable(c, z);
         if (mudou(1, z && rs[rsZEscreve])) v.CmdSetDepthWriteEnable(c, z && rs[rsZEscreve]);
@@ -581,6 +636,12 @@ struct Gravador {
         }
         if (mudou(5, rs[rsEstencilLe] & 255)) v.CmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilLe] & 255);
         if (mudou(6, rs[rsEstencilEscreve] & 255)) v.CmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilEscreve] & 255);
+        // D3DRS_DEPTHBIAS vem na escala da profundidade; o Vulkan conta em passos do formato, que tem 24 bits.
+        if (mudou(8, rs[rsAfastado]) | mudou(9, rs[rsInclinado])) {
+            const bool afasta = rs[rsAfastado] || rs[rsInclinado];
+            v.CmdSetDepthBiasEnable(c, afasta);
+            if (afasta) v.CmdSetDepthBias(c, como_real(rs[rsAfastado]) * 16777216.f, 0, como_real(rs[rsInclinado]));
+        }
         if (mudou(7, rs[rsEstencilValor] & 255)) v.CmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilValor] & 255);
     }
     void ajustar_janela() {
@@ -616,7 +677,7 @@ struct Gravador {
     void ligar_indices() {
         const Comum::Lugar l = comum.buffer(estado.indices);
         if (!l.b) return;
-        const VkIndexType tipo = comum.coisas[(estado.indices > kPrimeiraVersao ? comum.original.at(estado.indices) : estado.indices) - 1].indice;
+        const VkIndexType tipo = l.indice;
         primeiro_indice = static_cast<uint32_t>(l.em / (tipo == VK_INDEX_TYPE_UINT32 ? 4 : 2));
         if (l.b == ligado.indices && tipo == ligado.tipo_dos_indices) return;
         v.CmdBindIndexBuffer(c, l.b, 0, tipo);
@@ -629,7 +690,6 @@ struct Gravador {
     bool aprontar(uint32_t d3d_figura, bool com_indices) {
         if (!escolher_shaders()) return false;
         if (estado.rs[rsPreencher] != 3 && d3d_figura >= 4) comum.problema("um desenho em linhas (wireframe)");
-        if (estado.rs[rsInclinado] || estado.rs[rsAfastado]) comum.problema("um desenho com a profundidade afastada");
         if (estado.rs[rsSrgb]) comum.problema("um alvo em sRGB");
         if (vs != ultimo_vs || ps != ultimo_ps || formato != ultimo_formato || com_indices != ultimo_com_indices || d3d_figura != ultima_figura) {
             if (vs != ultimo_vs || ps != ultimo_ps) sujo |= kSujoTexturas;
@@ -728,7 +788,7 @@ struct Gravador {
     }
 
     void pedir(const Pedido& q) {
-        const uint8_t* const p = g.numeros.data() + q.inicio;  // alinhado em 4 bytes
+        const uint8_t* const p = numeros_dos_pedidos + q.inicio;  // alinhado em 4 bytes
         const auto* const u = reinterpret_cast<const uint32_t*>(p);
         switch (q.tipo) {
             case POSICAO(SetRenderTarget): ajustar_alvo(u[0], ler_em<Superficie>(p, 4)); break;
@@ -826,9 +886,89 @@ struct Gravador {
                 break;
             case POSICAO(StretchRect): copiar(p); break;
             case POSICAO(ColorFill): pintar(p); break;
+            case kSubirBuffer: subir_buffer(ler_em<CopiaDeBuffer>(p)); break;
+            case kSubirImagem: subir_imagem(ler_em<CopiaDeImagem>(p)); break;
+            case kLerImagem: ler_imagem(ler_em<CopiaDeImagem>(p)); break;
+            case kFazerNiveis: fazer_niveis(u[0]); break;
+            case kContar: contar(u[0], u[1] != 0); break;
+            case kMarcarHora: v.CmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, comum.horas, u[0]); break;
             default: break;
         }
     }
+
+    // ------------------------------------------------------------ só ao vivo: conteúdo que chega no meio do quadro
+
+    // Espera tudo mesmo, inclusive quem só estava lendo.
+    void barreira_total() {
+        VkMemoryBarrier2 m = {};
+        m.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        m.srcStageMask = m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        m.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+        m.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        VkDependencyInfo di = {};
+        di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers = &m;
+        v.CmdPipelineBarrier2(c, &di);
+    }
+    void barreira_para_ler() {
+        VkMemoryBarrier2 m = {};
+        m.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        m.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        m.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        m.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        VkDependencyInfo di = {};
+        di.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers = &m;
+        v.CmdPipelineBarrier2(c, &di);
+    }
+    void subir_buffer(const CopiaDeBuffer& k) {
+        fechar_etapa();
+        barreira_total();
+        v.CmdCopyBuffer(c, k.de, k.para, 1, &k.k);
+        if (k.para_ler) barreira_para_ler();
+        else barreira();
+    }
+    // Com a imagem pronta para copiar, faz `f`, e deixa ela como estava.
+    template <class F>
+    void com_a_imagem(uint32_t id, F f) {
+        const Comum::Coisa& o = comum.coisas[id - 1];
+        if (!o.imagem) return;
+        fechar_etapa();
+        if (o.geral) barreira_total();
+        else mudar(o.imagem, comum.aspecto_de(o), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, kGeral);
+        f(o);
+        if (o.geral) barreira_total();
+        else mudar(o.imagem, comum.aspecto_de(o), kGeral, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        ++etapa;
+    }
+    void subir_imagem(const CopiaDeImagem& k) {
+        com_a_imagem(k.id, [&](const Comum::Coisa& o) { v.CmdCopyBufferToImage(c, k.b, o.imagem, kGeral, 1, &k.k); });
+    }
+    void ler_imagem(const CopiaDeImagem& k) {
+        com_a_imagem(k.id, [&](const Comum::Coisa& o) { v.CmdCopyImageToBuffer(c, o.imagem, kGeral, k.b, 1, &k.k); });
+        barreira_para_ler();
+    }
+    // Cada nível menor a partir do anterior.
+    void fazer_niveis(uint32_t id) {
+        com_a_imagem(id, [&](const Comum::Coisa& o) { reduzir(o); });
+    }
+    void reduzir(const Comum::Coisa& o) {
+        const uint32_t altura = o.r.classe == kCubo ? o.r.largura : o.r.altura;
+        for (uint32_t n = 1; n < o.r.niveis; ++n) {
+            VkImageBlit k = {};
+            k.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, n - 1, 0, o.r.classe == kCubo ? 6u : 1u};
+            k.dstSubresource = k.srcSubresource;
+            k.dstSubresource.mipLevel = n;
+            k.srcOffsets[1] = {static_cast<int32_t>(no_nivel(o.r.largura, n - 1)), static_cast<int32_t>(no_nivel(altura, n - 1)), 1};
+            k.dstOffsets[1] = {static_cast<int32_t>(no_nivel(o.r.largura, n)), static_cast<int32_t>(no_nivel(altura, n)), 1};
+            v.CmdBlitImage(c, o.imagem, kGeral, o.imagem, kGeral, 1, &k, VK_FILTER_LINEAR);
+            barreira();
+        }
+    }
+
     void executar(const std::vector<Pedido>& lista, uint32_t ate) {
         for (const Pedido& q : lista) {
             pedir(q);
@@ -859,8 +999,8 @@ struct Gravador {
                 case POSICAO(DrawPrimitive): case POSICAO(DrawIndexedPrimitive): ++desenhos; break;
                 case POSICAO(Clear): case POSICAO(StretchRect): case POSICAO(ColorFill): break;
                 // Os dois mais comuns, sem anotar o que mudou: a fatia manda tudo de novo no começo.
-                case POSICAO(SetVertexShaderConstantF): copiar_ajustes(estado.cv + kNossosDosVertices, kAjustesDosVertices, g.numeros.data() + q.inicio); break;
-                case POSICAO(SetPixelShaderConstantF): copiar_ajustes(estado.cp + kNossosDosPontos, kAjustesDosPontos, g.numeros.data() + q.inicio); break;
+                case POSICAO(SetVertexShaderConstantF): copiar_ajustes(estado.cv + kNossosDosVertices, kAjustesDosVertices, numeros_dos_pedidos + q.inicio); break;
+                case POSICAO(SetPixelShaderConstantF): copiar_ajustes(estado.cp + kNossosDosPontos, kAjustesDosPontos, numeros_dos_pedidos + q.inicio); break;
                 case POSICAO(SetRenderTarget): case POSICAO(SetDepthStencilSurface):
                     if (desenhos >= kDesenhosPorFatia * 3 / 4) return i;
                     pedir(q);
@@ -878,6 +1018,10 @@ struct Gravador {
         no_pedaco = 0;
         etapa = 1;
         aberta = false;
+        pergunta = Comum::kSemPergunta;
+        const uint32_t agora = comum.geracao.load(std::memory_order_acquire);
+        if (agora != geracao) texturas_minhas.clear();
+        geracao = agora;
         ultimo_vs = ultimo_ps = ultimo_formato = ultima_figura = 0;
         dono_dos_v = dono_dos_p = 0;
         std::fill(std::begin(amostrador_de), std::end(amostrador_de), 0u);

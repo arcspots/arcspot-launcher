@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 
 #include "arquivos.h"
 
@@ -29,6 +30,7 @@ LONG CALLBACK anotar_queda(EXCEPTION_POINTERS* e) {
         const DWORD n = GetModuleFileNameA(dono, nome, sizeof nome);
         nome[n < sizeof nome ? n : 0] = 0;
     }
+    if (std::strstr(nome, "arcspot_motor.dll")) gravar_opcao(L"motor", L"ligado", 0);  // na próxima vez, o caminho de sempre
     const int n = std::snprintf(linha, sizeof linha, "QUEDA: codigo %08lx em %s +%#lx\r\n", static_cast<unsigned long>(codigo),
                                 nome[0] ? nome : "lugar desconhecido",
                                 static_cast<unsigned long>(reinterpret_cast<UINT_PTR>(onde) - reinterpret_cast<UINT_PTR>(dono)));

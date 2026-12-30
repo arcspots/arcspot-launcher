@@ -155,6 +155,25 @@ static class TesteLauncher
             Directory.Delete(g + "/arcspot", true);
         });
 
+        Teste("o motor proprio entra junto com a camada, vem desligado, e sai com ela", () =>
+        {
+            j.LigarCamada(nova);
+            Exige(!j.MotorLigado && Erro(() => j.MudarMotor(true)).Contains("arcspot_motor.dll") && !j.MotorLigado, "sem a DLL nao liga");
+            var dll = Path.Combine(Path.GetDirectoryName(nova), "arcspot_motor.dll");
+            Por(dll, "uma DLL ARCSPOT-MOTOR-D3D9 1");
+            Exige(j.CamadaDesatualizada(nova), "falta a DLL no jogo");
+            j.LigarCamada(nova);
+            Exige(!j.CamadaDesatualizada(nova) && File.Exists(g + "/arcspot/arcspot_motor.dll"), "copiou");
+            j.MudarMotor(true);
+            Exige(j.MotorLigado && !j.EscalaLigada && File.ReadAllText(g + "/arcspot/arcspot.ini").Contains("[motor]\r\nligado=1"), "ligou so ele");
+            Por(dll, "uma DLL ARCSPOT-MOTOR-D3D9 2");
+            Exige(j.CamadaDesatualizada(nova), "a DLL mudou");
+            j.DesligarCamada();
+            Exige(!File.Exists(g + "/arcspot/arcspot_motor.dll"), "saiu");
+            File.Delete(dll);
+            Directory.Delete(g + "/arcspot", true);
+        });
+
         Teste("religar nao apaga a configuracao do usuario", () =>
         {
             Por(g + "/arcspot/arcspot.ini", "minhas teclas");

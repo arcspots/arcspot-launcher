@@ -29,6 +29,7 @@ constexpr uint32_t kLugares = 20;         // 16 texturas dos pontos e 4 dos vér
 constexpr uint32_t kFluxos = 16;
 constexpr uint32_t kTextoVazio = kFluxos; // onde ligamos os números que o formato de vértice não traz
 constexpr VkDeviceSize kPedaco = 1u << 20, kDeposito = 16u << 20;
+constexpr uint32_t kPrimeiraFixa = 1u << 30;  // os números dos shaders e formatos nossos
 constexpr VkImageLayout kGeral = VK_IMAGE_LAYOUT_GENERAL;
 constexpr uint32_t kDesenhosPorEnvio = 500;  // a placa já começa enquanto o resto é preparado
 constexpr uint32_t kDesenhosPorFatia = 600;  // com vários núcleos, quanto cada um grava de uma vez
@@ -89,6 +90,19 @@ struct Elemento {  // D3DVERTEXELEMENT9
 };
 static_assert(sizeof(Elemento) == 8, "o formato do Direct3D");
 
+// Os pedidos que só existem no motor ao vivo, junto com os do Direct3D 9 na mesma fila.
+enum PedidoNosso : uint32_t { kSubirBuffer = 3000, kSubirImagem, kLerImagem, kFazerNiveis, kContar, kMarcarHora };
+struct CopiaDeBuffer {
+    VkBuffer de, para;
+    VkBufferCopy k;
+    uint32_t para_ler;  // o processador vai ler o resultado
+};
+struct CopiaDeImagem {  // de um buffer para a imagem, ou da imagem para um buffer
+    uint32_t id;
+    VkBuffer b;
+    VkBufferImageCopy k;
+};
+
 // Tudo que decide um pipeline. O resto muda sem precisar de outro.
 struct Chave {
     uint32_t vertices, pontos, formato, por_instancia;
@@ -102,34 +116,64 @@ using JeitoDeLer = std::array<uint32_t, 14>;      // D3DSAMP_*
 constexpr JeitoDeLer kLeituraDeFabrica = {0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0};
 
 
+// Uma lista que cresce sem mudar ninguém de lugar: uma thread cria enquanto as outras leem o que já existia.
+template <class T>
+class Estavel {
+public:
+    Estavel() = default;
+    Estavel(const Estavel&) = delete;
+    Estavel& operator=(const Estavel&) = delete;
+    ~Estavel() {
+        for (auto& b : blocos_) delete[] b.load(std::memory_order_relaxed);
+    }
+    size_t size() const { return quantos_.load(std::memory_order_acquire); }
+    bool empty() const { return size() == 0; }
+    T& operator[](size_t i) { return blocos_[i / kPorBloco].load(std::memory_order_acquire)[i % kPorBloco]; }
+    const T& operator[](size_t i) const { return blocos_[i / kPorBloco].load(std::memory_order_acquire)[i % kPorBloco]; }
+    T& mais_um() {  // só uma thread de cada vez
+        const size_t i = quantos_.load(std::memory_order_relaxed);
+        if (i == kPorBloco * kBlocos) throw std::bad_alloc();
+        if (i % kPorBloco == 0) blocos_[i / kPorBloco].store(new T[kPorBloco], std::memory_order_release);
+        quantos_.store(i + 1, std::memory_order_release);
+        return (*this)[i];
+    }
+
+private:
+    static constexpr size_t kPorBloco = 512, kBlocos = 2048;
+    std::array<std::atomic<T*>, kBlocos> blocos_ = {};
+    std::atomic<size_t> quantos_{0};
+};
+
 struct Comum {
     Placa v;
-    Gravacao g;
     std::vector<std::string> problemas;
 
     struct Lugar {  // um pedaço de um buffer grande
         VkBuffer b = VK_NULL_HANDLE;
         VkDeviceSize em = 0;
+        VkIndexType indice = VK_INDEX_TYPE_UINT16;  // só vale nos de índices
     };
     struct Coisa {
+        Recurso r = {};
         // Texturas e alvos
         VkImage imagem = VK_NULL_HANDLE;
         VkImageView leitura = VK_NULL_HANDLE;
         std::vector<VkImageView> partes;  // por face e nível, para desenhar nelas
         Formato formato;
         bool alvo = false;
+        bool geral = false;               // fica sempre no layout geral: os alvos e as superfícies soltas
         uint32_t cheias = 0;              // quantas partes vieram com conteúdo
         // Buffers
         Lugar buffer;
-        VkIndexType indice = VK_INDEX_TYPE_UINT16;
         // Shaders e formatos de vértice
         Shader shader;
         std::vector<Elemento> elementos;
         bool serve = false;
+        uint64_t na_carga = 0;            // ao vivo: em que fatia foi aberta para receber cópias
     };
-    std::vector<Coisa> coisas;  // na ordem dos recursos
-    std::unordered_map<uint32_t, Lugar> versoes;
-    std::unordered_map<uint32_t, uint32_t> original;  // de que buffer é cada versão
+    Estavel<Coisa> coisas;   // na ordem dos recursos
+    Estavel<Lugar> versoes;  // a partir do número kPrimeiraVersao + 1
+    VkDeviceSize pedaco_novo = kPedaco;  // de quanto em quanto cada gravador pede memória
 
     // Shaders e formatos nossos, para os desenhos sem shader. Nunca mudam de lugar: um núcleo pode ler um
     // enquanto outro cria o próximo.
@@ -137,18 +181,18 @@ struct Comum {
     std::atomic<uint32_t> quantas_fixas{0};
     std::map<std::vector<uint32_t>, uint32_t> quais_fixas;
     std::map<uint32_t, uint32_t> formatos_da_fvf;
-    // Números de shader e de formato: até a quantidade de recursos são os do quadro; daí em diante, os nossos.
+    // Números de shader e de formato: abaixo de kPrimeiraFixa são os do jogo; daí em diante, os nossos.
     const Coisa* coisa(uint32_t id) const {
         if (id && id <= coisas.size()) return &coisas[id - 1];
-        const size_t nosso = id - coisas.size() - 1;
-        return id && nosso < quantas_fixas.load(std::memory_order_acquire) ? fixas[nosso].get() : nullptr;
+        const size_t nosso = id - kPrimeiraFixa;
+        return id >= kPrimeiraFixa && nosso < quantas_fixas.load(std::memory_order_acquire) ? fixas[nosso].get() : nullptr;
     }
     uint32_t guardar_fixa(std::unique_ptr<Coisa> f) {
         const uint32_t n = quantas_fixas.load(std::memory_order_relaxed);
         if (n == fixas.size()) throw std::runtime_error("jeitos demais de desenhar sem shader");
         fixas[n] = std::move(f);
         quantas_fixas.store(n + 1, std::memory_order_release);
-        return static_cast<uint32_t>(coisas.size()) + n + 1;
+        return kPrimeiraFixa + n;
     }
 
     // Quem cria algo que todos usam, ou anota um problema, passa por aqui.
@@ -164,23 +208,115 @@ struct Comum {
     }
     Lugar buffer(uint32_t id) const {
         if (id && id <= coisas.size()) return coisas[id - 1].buffer;
-        const auto a = id > kPrimeiraVersao ? versoes.find(id) : versoes.end();
-        return a == versoes.end() ? Lugar() : a->second;
+        const size_t versao = id - kPrimeiraVersao - 1;
+        return id > kPrimeiraVersao && versao < versoes.size() ? versoes[versao] : Lugar();
     }
     VkImageView parte_de(const Superficie& s) const {
         if (!s.id) return VK_NULL_HANDLE;
         const Coisa& o = coisas[s.id - 1];
-        const size_t i = static_cast<size_t>(s.face) * std::max(1u, g.recursos[s.id - 1].niveis) + s.nivel;
+        const size_t i = static_cast<size_t>(s.face) * std::max(1u, o.r.niveis) + s.nivel;
         return i < o.partes.size() ? o.partes[i] : VK_NULL_HANDLE;
     }
     VkExtent2D tamanho_de(const Superficie& s) const {
-        const Recurso& r = g.recursos[s.id - 1];
+        const Recurso& r = coisas[s.id - 1].r;
         return {no_nivel(r.largura, s.nivel), no_nivel(r.classe == kCubo ? r.largura : r.altura, s.nivel)};
     }
     VkImageAspectFlags aspecto_de(const Coisa& o) const {
         if (!o.formato.profundidade) return VK_IMAGE_ASPECT_COLOR_BIT;
         return o.formato.f == VK_FORMAT_D16_UNORM ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
     }
+    VkFormat formato24 = VK_FORMAT_D24_UNORM_S8_UINT;  // o da placa para as profundidades de 24 bits
+
+    // ------------------------------------------------------------ criar recursos
+
+    static VkImageCreateInfo molde_da_imagem(const Recurso& r, VkFormat f, VkImageUsageFlags uso) {
+        VkImageCreateInfo i = {};
+        i.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        i.flags = r.classe == kCubo ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+        i.imageType = r.classe == kVolume ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
+        i.format = f;
+        i.extent = {r.largura, r.classe == kCubo ? r.largura : r.altura, r.classe == kVolume ? std::max(1u, r.fatias) : 1u};
+        i.mipLevels = std::max(1u, r.niveis);
+        i.arrayLayers = r.classe == kCubo ? 6 : 1;
+        i.samples = VK_SAMPLE_COUNT_1_BIT;
+        i.tiling = VK_IMAGE_TILING_OPTIMAL;
+        i.usage = uso;
+        i.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        i.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        return i;
+    }
+    // A imagem inteira para ler, ou uma parte dela (`parte` >= 0) para desenhar.
+    VkImageView vista(VkImage i, const Recurso& r, VkFormat f, VkImageAspectFlags aspecto, VkComponentMapping troca, int parte = -1) {
+        const uint32_t niveis = std::max(1u, r.niveis), p = static_cast<uint32_t>(std::max(parte, 0));
+        VkImageViewCreateInfo vi = {};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = i;
+        vi.viewType = parte >= 0 ? VK_IMAGE_VIEW_TYPE_2D : r.classe == kCubo ? VK_IMAGE_VIEW_TYPE_CUBE : r.classe == kVolume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = f;
+        vi.components = troca;
+        vi.subresourceRange = parte >= 0 ? VkImageSubresourceRange{aspecto, p % niveis, 1, p / niveis, 1}
+                                         : VkImageSubresourceRange{aspecto, 0, niveis, 0, r.classe == kCubo ? 6u : 1u};
+        VkImageView w = VK_NULL_HANDLE;
+        Placa::exigir(v.CreateImageView(v.d, &vi, nullptr, &w), "vkCreateImageView");
+        return w;
+    }
+    // A imagem de `o.r` e as vistas dela. Falso se o motor não conhece o formato; o conteúdo fica por fazer.
+    bool criar_imagem(Coisa& o) {
+        const Recurso& r = o.r;
+        o.formato = formato_de(r.formato);
+        if (o.formato.f == VK_FORMAT_D24_UNORM_S8_UINT) o.formato.f = formato24;
+        if (o.formato.f == VK_FORMAT_UNDEFINED) return problema("um formato que o motor nao conhece: " + nome_do_formato(r.formato)), false;
+        if (r.amostras > 1) problema("um alvo com antisserrilhado (MSAA), que o motor desenha sem");
+        o.alvo = e_alvo(r) || o.formato.profundidade;
+        o.geral = o.alvo || r.classe == kFolha;
+        VkImageUsageFlags uso = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (o.alvo && o.formato.profundidade) uso |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        if (o.alvo && !o.formato.profundidade) uso |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (!o.formato.profundidade) uso |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        o.imagem = v.imagem(molde_da_imagem(r, o.formato.f, uso));
+        const VkImageAspectFlags aspecto = aspecto_de(o);
+        o.leitura = vista(o.imagem, r, o.formato.f, aspecto & ~static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_STENCIL_BIT), o.formato.leitura);
+        if (o.alvo) {
+            const uint32_t partes = std::max(1u, r.niveis) * (r.classe == kCubo ? 6 : 1);
+            for (uint32_t i = 0; i < partes; ++i) o.partes.push_back(vista(o.imagem, r, o.formato.f, aspecto, {}, static_cast<int>(i)));
+        }
+        return true;
+    }
+    void criar_shader(Coisa& o, const void* p, size_t n) {
+        std::vector<uint32_t> codigo(n / 4);
+        if (!codigo.empty()) std::memcpy(codigo.data(), p, codigo.size() * 4);
+        const std::string erro = examinar(codigo.data(), codigo.size(), o.shader);
+        o.serve = erro.empty() && o.shader.dos_pontos == (o.r.classe == kShaderP);
+        if (!o.serve) problema("um shader usa algo que o motor nao conhece: " + erro);
+    }
+    static void ler_elementos(Coisa& o, const void* p, size_t n) {
+        o.elementos.resize(n / sizeof(Elemento));
+        if (n >= sizeof(Elemento)) std::memcpy(o.elementos.data(), p, o.elementos.size() * sizeof(Elemento));
+        while (!o.elementos.empty() && o.elementos.back().fluxo >= kFluxos) o.elementos.pop_back();  // o marcador do fim
+        o.serve = true;
+    }
+    void soltar_vistas(Coisa& o) {
+        v.DestroyImageView(v.d, o.leitura, nullptr);
+        for (VkImageView w : o.partes) v.DestroyImageView(v.d, w, nullptr);
+        o.leitura = VK_NULL_HANDLE;
+        o.partes.clear();
+    }
+    // Com a placa parada. As imagens e os buffers vão embora junto com ela.
+    void soltar_tudo() {
+        v.DestroyQueryPool(v.d, pontos, nullptr);
+        v.DestroyQueryPool(v.d, horas, nullptr);
+        for (const auto& p : pipelines) v.DestroyPipeline(v.d, p.second.p, nullptr);
+        for (const auto& m : modulos) v.DestroyShaderModule(v.d, m.second, nullptr);
+        for (VkDescriptorPool p : panelas) v.DestroyDescriptorPool(v.d, p, nullptr);
+        for (VkSampler s : amostradores) v.DestroySampler(v.d, s, nullptr);
+        for (size_t i = 0; i < coisas.size(); ++i) soltar_vistas(coisas[i]);
+        for (VkImageView w : nada) v.DestroyImageView(v.d, w, nullptr);
+        v.DestroyPipelineLayout(v.d, molde, nullptr);
+        v.DestroyDescriptorSetLayout(v.d, molde_das_texturas, nullptr);
+        v.DestroyDescriptorSetLayout(v.d, molde_dos_ajustes, nullptr);
+    }
+
     VkImage nadas[3] = {};         // o que um lugar sem textura lê: preto, com alfa 1
     VkImageView nada[3] = {};
     Buffer zeros;                  // para os fluxos de vértice sem buffer
@@ -257,16 +393,43 @@ struct Comum {
     }
 
     std::unordered_map<Texturas, VkDescriptorSet, Embaralhar> quais_texturas;
+    // Ao vivo, texturas morrem: os conjuntos que as citam precisam sair, e as cópias de cada gravador também.
+    bool ao_vivo = false;
+    std::unordered_map<uint32_t, std::vector<Texturas>> citada_em;
+    std::vector<VkDescriptorSet> conjuntos_livres;
+    std::atomic<uint32_t> geracao{0};
+    void esquecer_textura(uint32_t id) {
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        const auto onde = citada_em.find(id);
+        if (onde == citada_em.end()) return;
+        for (const Texturas& t : onde->second) {
+            const auto s = quais_texturas.find(t);
+            if (s == quais_texturas.end()) continue;  // já saiu com outra textura
+            conjuntos_livres.push_back(s->second);
+            quais_texturas.erase(s);
+        }
+        citada_em.erase(onde);
+        geracao.fetch_add(1, std::memory_order_release);
+    }
     VkDescriptorSet texturas(const Texturas& t) {
         const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
         VkDescriptorSet& s = quais_texturas[t];
         if (s) return s;
-        s = conjunto(molde_das_texturas);
+        if (conjuntos_livres.empty()) {
+            s = conjunto(molde_das_texturas);
+        } else {
+            s = conjuntos_livres.back();
+            conjuntos_livres.pop_back();
+        }
+        for (uint32_t i = 0; ao_vivo && i < kLugares; ++i) {
+            const uint32_t id = t[i] >> 8;
+            if (id > 3 && std::none_of(t.begin(), t.begin() + i, [&](uint32_t o) { return o >> 8 == id; })) citada_em[id - 3].push_back(t);
+        }
         VkDescriptorImageInfo ii[kLugares] = {};
         for (uint32_t i = 0; i < kLugares; ++i) {
             const uint32_t id = t[i] >> 8;
             const Coisa* o = id > 3 ? &coisas[id - 4] : nullptr;  // de 1 a 3, o vazio de cada forma
-            ii[i] = {amostradores[t[i] & 255], o ? o->leitura : nada[id ? id - 1 : 0], o && o->alvo ? kGeral : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            ii[i] = {amostradores[t[i] & 255], o ? o->leitura : nada[id ? id - 1 : 0], o && o->geral ? kGeral : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
         VkWriteDescriptorSet w = {};
         w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -278,6 +441,59 @@ struct Comum {
         return s;
     }
 
+    // ------------------------------------------------------------ perguntas: quantos pontos passaram, que horas são
+
+    static constexpr uint32_t kPerguntas = 4096, kSemPergunta = ~0u;
+    VkQueryPool pontos = VK_NULL_HANDLE, horas = VK_NULL_HANDLE;
+    std::vector<uint32_t> pontos_livres;
+    std::vector<uint16_t> donos_dos_pontos;                         // quantas contagens usam cada pergunta
+    std::unordered_map<uint32_t, std::vector<uint32_t>> contagens;  // as perguntas de cada contagem do jogo
+    void criar_perguntas() {
+        VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0, VK_QUERY_TYPE_OCCLUSION, kPerguntas, 0};
+        Placa::exigir(v.CreateQueryPool(v.d, &qi, nullptr, &pontos), "vkCreateQueryPool");
+        v.ResetQueryPool(v.d, pontos, 0, kPerguntas);
+        if (v.tem_relogio) {
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            Placa::exigir(v.CreateQueryPool(v.d, &qi, nullptr, &horas), "vkCreateQueryPool");
+            v.ResetQueryPool(v.d, horas, 0, kPerguntas);
+        }
+        donos_dos_pontos.assign(kPerguntas, 0);
+        for (uint32_t i = kPerguntas; i--;) pontos_livres.push_back(i);
+    }
+    uint32_t pergunta_nova(const std::vector<uint32_t>& para_quem) {
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        uint32_t i = kSemPergunta;
+        if (pontos_livres.empty()) {
+            problema("contagens de pontos demais ao mesmo tempo");
+        } else {
+            i = pontos_livres.back();
+            pontos_livres.pop_back();
+            donos_dos_pontos[i] = static_cast<uint16_t>(para_quem.size());
+        }
+        for (const uint32_t c : para_quem) contagens[c].push_back(i);
+        return i;
+    }
+    // Quantos pontos uma contagem viu. A placa já terminou; a contagem deixa de existir.
+    uint64_t fechar_contagem(uint32_t qual) {
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        const auto onde = contagens.find(qual);
+        if (onde == contagens.end()) return 0;
+        uint64_t soma = 0;
+        for (const uint32_t i : onde->second) {
+            uint64_t n = 1;  // sem saber, o seguro é dizer que apareceu
+            if (i != kSemPergunta) {
+                v.GetQueryPoolResults(v.d, pontos, i, 1, 8, &n, 8, VK_QUERY_RESULT_64_BIT);
+                if (--donos_dos_pontos[i] == 0) {
+                    v.ResetQueryPool(v.d, pontos, i, 1);
+                    pontos_livres.push_back(i);
+                }
+            }
+            soma += n;
+        }
+        contagens.erase(onde);
+        return soma;
+    }
+
     // ------------------------------------------------------------ pipelines
 
     std::map<std::array<uint32_t, 4>, VkShaderModule> modulos;
@@ -286,6 +502,7 @@ struct Comum {
         uint32_t fluxos = 0;  // um bit por fluxo de vértice que ele lê
     };
     std::unordered_map<Chave, Pronto, Embaralhar> pipelines;
+    std::mutex tranca_dos_novos;  // e dos módulos
 
     VkShaderModule modulo(uint32_t id, const Jeito& j) {
         VkShaderModule& m = modulos[{id, j.le, j.planos, j.teste_de_alfa | j.bits_do_alfa << 8 | j.cores << 16}];
@@ -299,9 +516,19 @@ struct Comum {
     }
 
     const Pronto& pipeline(const Chave& k) {
-        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
-        Pronto& pronto = pipelines[k];
-        if (pronto.p) return pronto;
+        {
+            const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+            const auto feito = pipelines.find(k);
+            if (feito != pipelines.end()) return feito->second;
+        }
+        // Preparar um leva tempo. Enquanto isso, só quem também precisa de um novo espera.
+        const std::lock_guard<std::mutex> um_novo_por_vez(tranca_dos_novos);
+        {
+            const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+            const auto feito = pipelines.find(k);
+            if (feito != pipelines.end()) return feito->second;
+        }
+        Pronto pronto;
         const Shader& sv = coisa(k.vertices)->shader;
         Jeito jv, jp;
         jv.planos = k.planos;
@@ -383,7 +610,7 @@ struct Comum {
             VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
             VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
             VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-            VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE};
+            VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE, VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_DEPTH_BIAS};
         VkPipelineDynamicStateCreateInfo dinamico = {};
         dinamico.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
         dinamico.dynamicStateCount = sizeof muda / sizeof muda[0];
@@ -412,7 +639,8 @@ struct Comum {
         pi.layout = molde;
         Placa::exigir(v.CreateGraphicsPipelines(v.d, VK_NULL_HANDLE, 1, &pi, nullptr, &pronto.p), "vkCreateGraphicsPipelines");
         pronto.fluxos = fluxos;
-        return pronto;
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        return pipelines[k] = pronto;
     }
 
     // ------------------------------------------------------------ desenhos sem shader

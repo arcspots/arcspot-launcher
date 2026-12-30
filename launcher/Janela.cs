@@ -9,7 +9,7 @@ using System.Text;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ARCSPOT Launcher")]
-[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 
 namespace Arcspot
 {
@@ -25,6 +25,7 @@ namespace Arcspot
         readonly Label estado = new Label();
         readonly CheckBox camada = new CheckBox();
         readonly CheckBox escala = new CheckBox();
+        readonly CheckBox motor = new CheckBox();
         readonly FlowLayoutPanel mods = new FlowLayoutPanel();
         readonly DataGridView tabela = new DataGridView();
         readonly Button jogar = new Button();
@@ -135,9 +136,10 @@ namespace Arcspot
 
             camada.CheckedChanged += delegate { if (!preenchendo) MudarCamada(); };
             escala.CheckedChanged += delegate { if (!preenchendo) MudarEscala(); };
+            motor.CheckedChanged += delegate { if (!preenchendo) MudarMotor(); };
             // Ao voltar do jogo, só as medições mudam. Refazer a lista de mods aqui engoliria o clique
             // de quem volta para a janela clicando direto em um mod.
-            Activated += delegate { MostrarMedicoes(); };
+            Activated += delegate { MostrarMedicoes(); MostrarMotor(); };
             Abrir(pasta, false);
         }
 
@@ -252,7 +254,10 @@ namespace Arcspot
             var comCamada = jogo != null && jogo.CamadaLigada;
             mods.Controls.Add(Opcao(escala, "Ampliar resolução menor para a tela", comCamada && jogo.EscalaLigada));
             escala.Enabled = comCamada;
-            mods.Controls.Add(new Label { Text = "Só em tela cheia: escolha no jogo uma resolução menor, como 1600x900", AutoSize = false, Height = 34, ForeColor = Fraco, Margin = new Padding(18, 0, 0, 14) });
+            mods.Controls.Add(new Label { Text = "Só em tela cheia: escolha no jogo uma resolução menor, como 1600x900", AutoSize = false, Height = 34, ForeColor = Fraco, Margin = new Padding(18, 0, 0, 6) });
+            mods.Controls.Add(Opcao(motor, "Motor próprio (experimental)", comCamada && jogo.MotorLigado));
+            motor.Enabled = comCamada;
+            mods.Controls.Add(new Label { Text = "Desenha o jogo sem o DXVK. Se falhar, ele se desliga e o jogo volta ao de sempre", AutoSize = false, Height = 34, ForeColor = Fraco, Margin = new Padding(18, 0, 0, 14) });
             mods.Controls.Add(Titulo("Mods", DockStyle.None));
             var lista = jogo == null ? new Mod[0] : jogo.Mods().ToArray();
             foreach (var m in lista)
@@ -315,6 +320,23 @@ namespace Arcspot
             var ligar = camada.Checked;
             Tentar(delegate { if (ligar) jogo.LigarCamada(Nosso); else jogo.DesligarCamada(); },
                 ligar ? "Camada ligada. Ela entra na próxima vez que abrir o jogo." : "Camada desligada. O jogo voltou ao normal.");
+            BeginInvoke(new Action(Atualizar));
+        }
+
+        // A camada desliga esta opção sozinha se o motor falhar: ao voltar do jogo, mostra como ela ficou.
+        void MostrarMotor()
+        {
+            if (jogo == null || !jogo.CamadaLigada || motor.Checked == jogo.MotorLigado) return;
+            preenchendo = true;
+            motor.Checked = jogo.MotorLigado;
+            preenchendo = false;
+            if (!motor.Checked) Dizer("O motor próprio falhou no jogo e se desligou. O motivo está em arcspot\\motor.log e camada.log.", true);
+        }
+
+        void MudarMotor()
+        {
+            var ligar = motor.Checked;
+            Tentar(delegate { jogo.MudarMotor(ligar); }, ligar ? "Motor próprio ligado. Ele entra na próxima vez que abrir o jogo." : "Motor próprio desligado. O jogo volta ao caminho de sempre.");
             BeginInvoke(new Action(Atualizar));
         }
 

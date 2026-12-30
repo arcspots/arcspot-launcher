@@ -1597,6 +1597,49 @@ TESTE("caminho Ex e DirectX 12 (9on12)") {
     EXIGE(g_d3d.ultima->copias == 3 && contem(registro(), "DirectX 12 (9on12)"));
 }
 
+// ---------------------------------------------------------------- o motor próprio no lugar do Direct3D
+
+struct MotorFalso final : Direct3DFalso {
+    HRESULT CreateDevice(UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS* p, IDirect3DDevice9**) override {
+        p->BackBufferWidth = 1;  // e o pedido do jogo tem que voltar inteiro para o de sempre
+        return D3DERR_NOTAVAILABLE;
+    }
+    UINT GetAdapterModeCount(UINT, D3DFORMAT) override { return 99; }
+} g_motor_falso;
+IDirect3D9* WINAPI create9_do_motor(UINT) { return &g_motor_falso; }
+IDirect3D9* pedir_d3d() { return reinterpret_cast<decltype(&create9_do_outro_mod)>(*jogo().programa.lista(1))(32); }
+
+TESTE("motor proprio: vem desligado, e sem ele nenhuma DLL e aberta") {
+    g_falso.dll_do_motor = reinterpret_cast<void*>(&create9_do_motor);
+    EXIGE(pedir_d3d() == jogo().d3d && g_falso.dlls_abertas == 0);
+}
+
+TESTE("motor proprio: sem a DLL, ou se a ultima vez acabou mal, ele se desliga e o jogo segue") {
+    g_falso.dll_do_motor = nullptr;
+    g_falso.ini[L"motor/ligado"] = L"1";
+    EXIGE(pedir_d3d() == jogo().d3d && g_falso.dlls_abertas == 1 && g_falso.ini[L"motor/ligado"] == L"0");
+    EXIGE(contem(registro(), "arcspot_motor.dll nao abriu"));
+    g_falso.dll_do_motor = reinterpret_cast<void*>(&create9_do_motor);
+    g_falso.ini[L"motor/ligado"] = L"1";
+    std::ofstream(pasta() + "motor_abrindo.txt") << "x";
+    EXIGE(pedir_d3d() == jogo().d3d && g_falso.dlls_abertas == 1 && g_falso.ini[L"motor/ligado"] == L"0");
+    EXIGE(!fs::exists(pasta() + "motor_abrindo.txt") && contem(registro(), "fechou antes de o motor se firmar"));
+}
+
+TESTE("motor proprio: se o CreateDevice dele falha, o jogo recebe o device de sempre") {
+    g_falso.ini[L"motor/ligado"] = L"1";
+    IDirect3D9* const d3d = pedir_d3d();
+    EXIGE(d3d != jogo().d3d && fs::exists(pasta() + "motor_abrindo.txt"));
+    EXIGE(d3d->GetAdapterModeCount(0, D3DFMT_X8R8G8B8) == 7);  // quem fala da placa e do monitor é o de sempre
+    IDirect3DDevice9* d = nullptr;
+    D3DPRESENT_PARAMETERS pp = {};
+    pp.BackBufferWidth = 1280;
+    pp.BackBufferHeight = 720;
+    EXIGE(d3d->CreateDevice(0, D3DDEVTYPE_ZERO, nullptr, 0x44, &pp, &d) == D3D_OK && d && pp.BackBufferWidth == 1280);
+    EXIGE(d->Present(nullptr, nullptr, nullptr, nullptr) == D3D_OK);
+    EXIGE(g_falso.ini[L"motor/ligado"] == L"0" && !fs::exists(pasta() + "motor_abrindo.txt") && contem(registro(), "o CreateDevice dele falhou"));
+}
+
 TESTE("uma queda fica anotada com a DLL, e o erro segue para o jogo") {
     EXCEPTION_RECORD r = {EXCEPTION_STACK_OVERFLOW, reinterpret_cast<void*>(0x1234)};
     EXCEPTION_POINTERS e = {&r};

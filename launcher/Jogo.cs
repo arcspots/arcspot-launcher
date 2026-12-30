@@ -37,6 +37,9 @@ namespace Arcspot
         // Os plugins abrem em ordem alfabética. Com "z" a nossa entra depois do FusionFix e o
         // encontra já no lugar, em vez de ser trocada por ele.
         public const string NomeDaCamada = "z_arcspot.asi";
+        // O motor próprio, em Vulkan. Mora na nossa pasta, e só entra se a opção estiver ligada.
+        public const string NomeDoMotor = "arcspot_motor.dll";
+        public const string MarcaDoMotor = "ARCSPOT-MOTOR-D3D9";
         const string GrupoCarros = "Carros reais (GCU Car Pack)";
 
         // O pacote de carros espalha cinco arquivos por pastas que outros mods também usam,
@@ -64,6 +67,7 @@ namespace Arcspot
         string Update { get { return Path.Combine(Pasta, "update"); } }
         string Desligados { get { return Path.Combine(Pasta, "update_desligados"); } }
         public string PastaArcspot { get { return Path.Combine(Pasta, "arcspot"); } }
+        string MotorNoJogo { get { return Path.Combine(PastaArcspot, NomeDoMotor); } }
         string Plugin { get { return Path.Combine(Pasta, "plugins", NomeDaCamada); } }
 
         // ------------------------------------------------------------ achar o jogo
@@ -116,6 +120,21 @@ namespace Arcspot
             return LerComoTexto(arquivo).Contains(MarcaDaCamada);
         }
 
+        static bool EhDoMotor(string arquivo)
+        {
+            return LerComoTexto(arquivo).Contains(MarcaDoMotor);
+        }
+
+        static string MotorAoLado(string nosso)
+        {
+            return Path.Combine(Path.GetDirectoryName(nosso) ?? "", NomeDoMotor);
+        }
+
+        static bool Iguais(string a, string b)
+        {
+            return File.Exists(a) && File.Exists(b) && File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b));
+        }
+
         /// <summary>A versão da camada que está dentro do jogo, ou nulo se ela está desligada.</summary>
         public string VersaoNoJogo
         {
@@ -130,7 +149,8 @@ namespace Arcspot
         /// <summary>O jogo guarda uma cópia da camada. Verdadeiro se ela é diferente da que veio com este launcher.</summary>
         public bool CamadaDesatualizada(string nosso)
         {
-            return CamadaLigada && EhNossa(nosso) && !File.ReadAllBytes(Plugin).SequenceEqual(File.ReadAllBytes(nosso));
+            if (!CamadaLigada || !EhNossa(nosso)) return false;
+            return !Iguais(Plugin, nosso) || (EhDoMotor(MotorAoLado(nosso)) && !Iguais(MotorNoJogo, MotorAoLado(nosso)));
         }
 
         public bool CamadaLigada
@@ -152,15 +172,15 @@ namespace Arcspot
             Directory.CreateDirectory(Path.GetDirectoryName(Plugin));
             File.Copy(nosso, Plugin, true);
             Directory.CreateDirectory(PastaArcspot);
-            var ini = Path.Combine(PastaArcspot, "arcspot.ini");
-            if (!File.Exists(ini))
+            if (EhDoMotor(MotorAoLado(nosso))) File.Copy(MotorAoLado(nosso), MotorNoJogo, true);
+            if (!File.Exists(Ini))
             {
                 // Sem acento de propósito: o Windows lê este tipo de arquivo no formato antigo.
-                File.WriteAllText(ini,
+                File.WriteAllText(Ini,
                     "; Teclas em codigo do Windows: F4=115 F5=116 F6=117 F7=118 F8=119 F9=120 F11=122\r\n" +
                     "[painel]\r\nmostrar=1\r\ntecla=119\r\n\r\n[medicao]\r\ntecla=120\r\n\r\n" +
                     "[menu]\r\nabrir=118\r\ndesce=117\r\nmais=116\r\nmenos=115\r\n\r\n" +
-                    "[escala]\r\nligada=0\r\n", Encoding.ASCII);
+                    "[escala]\r\nligada=0\r\n\r\n[motor]\r\nligado=0\r\n", Encoding.ASCII);
             }
         }
 
@@ -172,27 +192,50 @@ namespace Arcspot
         /// <summary>A escala: com o jogo numa resolução menor, em tela cheia, a camada amplia para o monitor.</summary>
         public bool EscalaLigada
         {
-            get
-            {
-                if (!File.Exists(Ini)) return false;
-                var secao = "";
-                foreach (var linha in File.ReadAllLines(Ini))
-                {
-                    var t = linha.Trim();
-                    if (t.StartsWith("[")) secao = t.ToLowerInvariant();
-                    else if (secao == "[escala]" && Regex.IsMatch(t, @"^ligada\s*=")) return t.Substring(t.IndexOf('=') + 1).Trim() == "1";
-                }
-                return false;
-            }
+            get { return LerOpcao("escala", "ligada"); }
         }
 
-        /// <summary>Muda só a linha da escala no arcspot.ini; o resto do arquivo fica como estava.
-        /// A camada lê de novo a cada troca de resolução, então pode mudar com o jogo aberto.</summary>
+        /// <summary>A camada lê de novo a cada troca de resolução, então pode mudar com o jogo aberto.</summary>
         public void MudarEscala(bool ligar)
+        {
+            MudarOpcao("escala", "ligada", ligar);
+        }
+
+        /// <summary>O motor próprio no lugar do Direct3D. Se falhar no jogo, a própria camada desliga esta opção.</summary>
+        public bool MotorLigado
+        {
+            get { return LerOpcao("motor", "ligado"); }
+        }
+
+        /// <summary>Vale na próxima vez que o jogo abrir.</summary>
+        public void MudarMotor(bool ligar)
+        {
+            if (ligar && !EhDoMotor(MotorNoJogo))
+                throw new Aviso("Falta o " + NomeDoMotor + " dentro do jogo. Rode o compilar.bat de novo e abra o launcher outra vez.");
+            MudarOpcao("motor", "ligado", ligar);
+        }
+
+        // Uma opção de sim ou não do arcspot.ini.
+        bool LerOpcao(string secaoDela, string nome)
+        {
+            if (!File.Exists(Ini)) return false;
+            var secao = "";
+            foreach (var linha in File.ReadAllLines(Ini))
+            {
+                var t = linha.Trim();
+                if (t.StartsWith("[")) secao = t.ToLowerInvariant();
+                else if (secao == "[" + secaoDela + "]" && Regex.IsMatch(t, "^" + nome + @"\s*=")) return t.Substring(t.IndexOf('=') + 1).Trim() == "1";
+            }
+            return false;
+        }
+
+        // Muda só a linha dela; o resto do arquivo fica como estava.
+        void MudarOpcao(string secaoDela, string nome, bool ligar)
         {
             Directory.CreateDirectory(PastaArcspot);
             var linhas = File.Exists(Ini) ? File.ReadAllLines(Ini).ToList() : new List<string>();
-            var valor = "ligada=" + (ligar ? "1" : "0");
+            var valor = nome + "=" + (ligar ? "1" : "0");
+            var dela = "[" + secaoDela + "]";
             var secao = "";
             int inicio = -1, fim = linhas.Count;
             for (var i = 0; i < linhas.Count; ++i)
@@ -200,11 +243,11 @@ namespace Arcspot
                 var t = linhas[i].Trim();
                 if (t.StartsWith("["))
                 {
-                    if (secao == "[escala]") { fim = i; break; }
+                    if (secao == dela) { fim = i; break; }
                     secao = t.ToLowerInvariant();
-                    if (secao == "[escala]") inicio = i;
+                    if (secao == dela) inicio = i;
                 }
-                else if (secao == "[escala]" && Regex.IsMatch(t, @"^ligada\s*="))
+                else if (secao == dela && Regex.IsMatch(t, "^" + nome + @"\s*="))
                 {
                     linhas[i] = valor;
                     File.WriteAllText(Ini, string.Join("\r\n", linhas) + "\r\n", Encoding.ASCII);
@@ -215,7 +258,7 @@ namespace Arcspot
             else
             {
                 if (linhas.Count > 0 && linhas[linhas.Count - 1].Trim() != "") linhas.Add("");
-                linhas.Add("[escala]");
+                linhas.Add(dela);
                 linhas.Add(valor);
             }
             File.WriteAllText(Ini, string.Join("\r\n", linhas) + "\r\n", Encoding.ASCII);
@@ -225,6 +268,7 @@ namespace Arcspot
         {
             TirarVersaoAntiga();
             if (CamadaLigada) File.Delete(Plugin);
+            if (EhDoMotor(MotorNoJogo)) File.Delete(MotorNoJogo);
         }
 
         // A versão 0.1 entrava como d3d9.dll. Só apaga se for a nossa; a do FusionFix tem o mesmo nome.

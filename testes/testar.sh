@@ -22,7 +22,7 @@ done
 echo "  sim"
 
 echo "O repetidor e o motor tambem"
-for f in ../repetidor/*.cpp ../motor/*.cpp; do
+for f in ../repetidor/*.cpp ../motor/*.cpp ../motor/direct3d/*.cpp; do
     grep -q "$(basename "$(dirname "$f")")\\\\$(basename "$f")" ../compilar.bat || { echo "  FALTA $(basename "$f") no compilar.bat"; exit 1; }
 done
 echo "  sim"

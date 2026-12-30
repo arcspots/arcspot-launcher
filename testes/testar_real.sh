@@ -29,7 +29,12 @@ i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/jogo.cpp -o "$saida/jogo.exe" -l
 p3=$!
 g++ -std=c++17 -O2 -Wall -Wextra -Werror motor/*.cpp repetidor/leitura.cpp repetidor/relatorio.cpp testes/motor.cpp -o "$saida/motor" -ldl -pthread &
 p4=$!
-wait $p1; wait $p2; wait $p3; wait $p4
+i686-w64-mingw32-g++ "${opcoes[@]}" -shared motor/direct3d/*.cpp motor/{placa,tradutor,fixa,formatos}.cpp repetidor/leitura.cpp motor/direct3d/arcspot_motor.def \
+    -o "$saida/arcspot_motor.dll" -luser32 -luuid -ldxguid -Wl,--enable-stdcall-fixup &
+p5=$!
+i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/vivo.cpp -o "$saida/vivo.exe" -ld3d9 -luser32 &
+p6=$!
+for p in $p1 $p2 $p3 $p4 $p5 $p6; do wait $p; done
 echo "  ok"
 
 exec 9<>"$saida/numero"
@@ -42,7 +47,7 @@ numero=$(cat "$saida/numero")
 # Um ambiente limpo: há variáveis de fora que derrubam o Wine.
 no_wine() {
     env -i PATH="$PATH" HOME="$saida" DISPLAY=":$numero" WINEPREFIX="$saida/wine" WINEDEBUG=-all DXVK_LOG_LEVEL=none DXVK_LOG_PATH=none \
-        WINEDLLOVERRIDES="mscoree,mshtml=;d3d9=$1" timeout 120 wine "${@:2}"
+        ${PARAR_EM:+ARCSPOT_PARAR_EM=$PARAR_EM} WINEDLLOVERRIDES="mscoree,mshtml=;d3d9=$1" timeout "${PARAR_EM:-120}" wine "${@:2}"
 }
 falhou() { echo "  FALHOU: $1"; [ ! -f "$2" ] || cat "$2"; exit 1; }
 
@@ -89,8 +94,42 @@ conferir_motor() {
     echo "  motor proprio: $(tail -n 1 "$1/motor.txt")"
 }
 
+# O motor no lugar do Direct3D 9, com o jogo rodando: a arcspot_motor.dll contra o DXVK.
+conferir_no_jogo() {
+    echo "O motor proprio dentro do jogo"
+    local pasta=$saida/vivo
+    mkdir -p "$pasta"/{dxvk,motor,jogo/arcspot}
+    cp "$saida/vivo.exe" "$pasta/dxvk"; cp "$dxvk" "$pasta/dxvk/d3d9.dll"
+    cp "$saida/vivo.exe" "$pasta/motor"; cp "$saida/arcspot_motor.dll" "$pasta/motor/d3d9.dll"
+    local de
+    for de in dxvk motor; do (cd "$pasta/$de" && no_wine n vivo.exe >"$pasta/$de.txt") || falhou "o segundo jogo de teste ($de)" "$pasta/$de.txt"; done
+    diff "$pasta/dxvk.txt" "$pasta/motor.txt" || falhou "o motor respondeu diferente do DXVK" ""
+    echo "  buffers, texturas, alvos, perguntas, threads e Reset: as mesmas respostas e as mesmas imagens"
+
+    # O quadro gravado, pela DLL e pelo motor que repete quadros: a mesma imagem.
+    cp "$saida/arcspot_motor.dll" "$saida/DXVK/"
+    (cd "$saida/DXVK" && no_wine n ArcspotRepetir.exe arcspot/quadro.arcq -api arcspot_motor.dll -vezes 1 >/dev/null) || true
+    grep -q "com a repetida pelo Direct3D 9 *\(IDENTICA\|IGUAL\)" "$saida/DXVK/arcspot/quadro.txt" || falhou "o quadro pela DLL" "$saida/DXVK/arcspot/quadro.txt"
+    grep -q "com arcspot_motor.dll" "$saida/DXVK/arcspot/quadro.txt" || falhou "nao foi pela DLL" "$saida/DXVK/arcspot/quadro.txt"
+
+    # Pela camada, com a opção ligada; depois, com o motor parando no meio; por fim, com a marca de que acabou mal.
+    local j=$pasta/jogo log=$pasta/jogo/arcspot/camada.log
+    cp "$saida/jogo.exe" "$saida/z_arcspot.asi" "$j"; cp "$dxvk" "$j/d3d9.dll"; cp "$saida/arcspot_motor.dll" "$j/arcspot/"
+    printf '[motor]\r\nligado=1\r\n' >"$j/arcspot/arcspot.ini"
+    (cd "$j" && no_wine n jogo.exe >/dev/null) || falhou "o jogo com o motor" "$log"
+    grep -q "motor proprio: LIGADO" "$log" && grep -q "api ARCSPOT" "$log" && grep -q "quadro salvo: 125 desenhos" "$log" || falhou "o motor nao entrou" "$log"
+    ! grep -q "FALTA\|PAROU" "$j/arcspot/motor.log" || falhou "faltou algo no motor" "$j/arcspot/motor.log"
+    [ -f "$j/arcspot/motor_abrindo.txt" ] || falhou "a marca de seguranca" "$log"
+    (cd "$j" && no_wine n jogo.exe >/dev/null) || falhou "o jogo depois da marca" "$log"
+    grep -q "motor proprio: DESLIGADO" "$log" && grep -q "ligado=0" "$j/arcspot/arcspot.ini" && ! grep -q "api ARCSPOT" "$log" || falhou "a marca nao desligou o motor" "$log"
+    printf '[motor]\r\nligado=1\r\n' >"$j/arcspot/arcspot.ini"
+    (cd "$j" && PARAR_EM=20 no_wine n jogo.exe >/dev/null 2>&1) || true  # fica na mensagem ate o tempo acabar
+    grep -q "motor proprio: DESLIGADO, ele parou" "$log" && grep -q "ligado=0" "$j/arcspot/arcspot.ini" || falhou "a parada do motor" "$log"
+    echo "  entra pela camada, e se desliga sozinho se parar ou se o jogo fechar mal"
+}
+
 conferir Wine b
-if [ -n "$dxvk" ]; then conferir DXVK n; else echo "Sem o DXVK: passe a d3d9.dll dele para testar tambem o caminho do Vulkan"; fi
+if [ -n "$dxvk" ]; then conferir DXVK n; conferir_no_jogo; else echo "Sem o DXVK: passe a d3d9.dll dele para testar tambem o caminho do Vulkan"; fi
 cd "$raiz"
 echo
 echo "TUDO CERTO"
