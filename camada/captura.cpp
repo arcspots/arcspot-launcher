@@ -11,7 +11,7 @@ using namespace quadro_gravado;
 
 std::atomic<uint32_t> g_passaram_direto[kFuncoesDoDevice];
 
-#define POSICAO(nome) posicao_de(#nome)
+#define POSICAO(nome) ARC_POSICAO(nome)
 
 namespace {
 

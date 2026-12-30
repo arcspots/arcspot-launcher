@@ -70,3 +70,17 @@ Na 0.4.0, os efeitos passaram a desenhar na placa a cada quadro, guardando e dev
 **Causa:** a camada aceitava como mapa a primeira imagem com o formato certo e 50 desenhos num quadro. Achada uma, não trocava enquanto o jogo a usasse.
 **Correção (1.2.3):** o mapa precisa ter pelo menos 128 pontos de lado e receber desenhos em 10 quadros seguidos.
 **Lição:** quando se reconhece algo pelo jeito, sem saber o nome, dizer no log o que foi escolhido. Foi essa linha que mostrou o erro.
+
+## 9. O motor próprio procurava cada função pelo nome (1.8.0)
+
+**O que se via:** com o motor no jogo, a thread que desenha ficava em 97%. Aqui, o mesmo código gastava cinco vezes menos.
+**Causa:** o lugar de cada função numa tabela era achado comparando textos. O g++ fazia essa conta ao compilar; o Visual Studio deixava para fazer com o jogo rodando, umas 50 mil vezes por quadro.
+**Correção (1.8.1):** a conta é obrigada a acontecer na compilação. O CI do Windows confere que a lista de nomes não foi parar na DLL.
+**Lição:** medir o programa que sai do compilador de quem joga, e não só o daqui.
+
+## 10. Modelos deformados com dois pedaços do mesmo buffer abertos (1.8.0)
+
+**O que se via:** no jogo, imagens que se distorciam. Que este defeito seja a causa **ainda não foi confirmado** no jogo.
+**Causa:** o Direct3D 9 deixa abrir um segundo pedaço de um buffer sem fechar o primeiro. O motor guardava só o último, e mandava para a placa uma memória que o jogo ainda ia escrever.
+**Correção (1.8.1):** cada pedaço aberto é guardado, e tudo só vai para a placa quando o último fecha.
+**Lição:** os quadros gravados não mostram a ordem em que o jogo abre e fecha a memória. Por isso existe agora `testes/real/acaso.cpp`, que sorteia essa ordem e compara com o DXVK.

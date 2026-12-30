@@ -1,5 +1,14 @@
 # Mudanças
 
+## 1.8.1
+
+- **O motor próprio rodou dentro do GTA IV pela primeira vez, com a 1.8.0**, do começo ao fim da sessão, mas com imagens distorcidas e a 32,8 FPS, com o processador no limite. Esta versão corrige o que foi achado a partir daí. As correções ainda não foram testadas no jogo.
+- Corrigido um defeito que deforma modelos: quando o jogo abria dois pedaços do mesmo buffer ao mesmo tempo, o motor mandava um deles para a placa antes de o jogo terminar de escrever. É a causa mais provável das distorções, ainda sem confirmação. O `motor.log` agora anota se o jogo faz isso.
+- Corrigida a lentidão do motor compilado no Visual Studio: a cada pedido do jogo ele procurava o nome da função numa lista. No quadro pesado, aqui, a versão do Visual Studio gastava 9,6 ms na thread que desenha, e a mesma conta sem a busca gasta 1,9.
+- O motor entende a instrução que sai de uma repetição pelo meio, usada pelo antisserrilhado SMAA do FusionFix.
+- Quadros gravados com o motor ligado saíam com texturas pretas, e a repetição ficava preta. Corrigido. Os que já foram gravados assim continuam pretos.
+- Teste novo: um jogo que sorteia milhares de pedidos por quadro e precisa sair igual ao DXVK.
+
 ## 1.8.0
 
 - **O motor próprio pode entrar no jogo.** A nova `arcspot_motor.dll` faz o papel do Direct3D 9 e desenha direto no Vulkan, sem o DXVK. A opção **Motor próprio (experimental)** fica no launcher e vem desligada. Ainda não foi testada dentro do GTA IV.

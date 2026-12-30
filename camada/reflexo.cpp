@@ -290,7 +290,7 @@ HRESULT seguir(Capa* eu, Argumentos... a) {
 
 bool nesta_thread() { return GetCurrentThreadId() == g_thread_do_quadro.load(std::memory_order_relaxed); }
 
-#define POSICAO(nome) posicao_de(#nome)
+#define POSICAO(nome) ARC_POSICAO(nome)
 
 HRESULT STDMETHODCALLTYPE r_SetRenderTarget(Capa* eu, DWORD i, IDirect3DSurface9* s) {
     const HRESULT hr = seguir<POSICAO(SetRenderTarget), DWORD, IDirect3DSurface9*>(eu, i, s);

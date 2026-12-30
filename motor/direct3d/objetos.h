@@ -14,6 +14,7 @@ class Dispositivo;
 
 void anotar(const std::string& linha);           // no arcspot\motor.log
 HRESULT falta(const char* o_que);                // anota uma vez, e devolve D3DERR_INVALIDCALL
+void notar(const char* o_que);                   // anota uma vez algo que não é uma falta, mas ajuda a entender o jogo
 
 // A tranca do device. Com uma thread só é quase de graça; a mesma thread pode entrar de novo. Quem carrega o mapa
 // em outra thread não fica para trás: quem sai dá a vez a quem está esperando há mais tempo.
@@ -321,12 +322,11 @@ public:
 private:
     struct Trava {
         UINT de, n;
-        bool escreve, na_copia;
         Vivo::Recado recado;
     };
     bool no_meio() const { return ligados || usada_ == vivo_.aberta; }
     bool trazer_copia();
-    void mandar(UINT de, UINT n, const uint8_t* bytes);
+    void mandar(const Trava& t);
 
     Dispositivo* const d_;
     Vivo& vivo_;
@@ -337,7 +337,8 @@ private:
     Vivo::Pedaco pedaco_;
     std::vector<uint8_t> copia_;
     std::vector<std::pair<UINT, UINT>> escritos_;  // de onde até onde já há conteúdo
-    std::vector<Trava> travas_;
+    std::vector<Trava> travas_;  // o jogo pode abrir vários pedaços ao mesmo tempo
+    uint32_t abertas_ = 0;       // o Unlock não diz qual pedaço fechou: só com todos fechados dá para mandar
 };
 
 template <class I, class Desc, D3DRESOURCETYPE kTipo>

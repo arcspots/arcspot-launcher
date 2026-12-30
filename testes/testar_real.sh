@@ -34,7 +34,9 @@ i686-w64-mingw32-g++ "${opcoes[@]}" -shared motor/direct3d/*.cpp motor/{placa,tr
 p5=$!
 i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/vivo.cpp -o "$saida/vivo.exe" -ld3d9 -luser32 &
 p6=$!
-for p in $p1 $p2 $p3 $p4 $p5 $p6; do wait $p; done
+i686-w64-mingw32-g++ "${opcoes[@]}" testes/real/acaso.cpp -o "$saida/acaso.exe" -ld3d9 -luser32 &
+p7=$!
+for p in $p1 $p2 $p3 $p4 $p5 $p6 $p7; do wait $p; done
 echo "  ok"
 
 exec 9<>"$saida/numero"
@@ -106,6 +108,13 @@ conferir_no_jogo() {
     diff "$pasta/dxvk.txt" "$pasta/motor.txt" || falhou "o motor respondeu diferente do DXVK" ""
     echo "  buffers, texturas, alvos, perguntas, threads e Reset: as mesmas respostas e as mesmas imagens"
 
+    for de in dxvk motor; do
+        cp "$saida/acaso.exe" "$pasta/$de"
+        (cd "$pasta/$de" && no_wine n acaso.exe 1 12 >"$pasta/$de.txt") || falhou "o jogo sorteado ($de)" "$pasta/$de.txt"
+    done
+    diff "$pasta/dxvk.txt" "$pasta/motor.txt" || falhou "o jogo sorteado saiu diferente do DXVK" ""
+    echo "  180 mil desenhos sorteados, com o mapa carregando em outra thread: as mesmas imagens"
+
     # O quadro gravado, pela DLL e pelo motor que repete quadros: a mesma imagem.
     cp "$saida/arcspot_motor.dll" "$saida/DXVK/"
     (cd "$saida/DXVK" && no_wine n ArcspotRepetir.exe arcspot/quadro.arcq -api arcspot_motor.dll -vezes 1 >/dev/null) || true
@@ -118,6 +127,10 @@ conferir_no_jogo() {
     printf '[motor]\r\nligado=1\r\n' >"$j/arcspot/arcspot.ini"
     (cd "$j" && no_wine n jogo.exe >/dev/null) || falhou "o jogo com o motor" "$log"
     grep -q "motor proprio: LIGADO" "$log" && grep -q "api ARCSPOT" "$log" && grep -q "quadro salvo: 125 desenhos" "$log" || falhou "o motor nao entrou" "$log"
+    # O que foi gravado com o motor ligado precisa servir para repetir pelo DXVK.
+    mkdir -p "$pasta/volta/arcspot"; cp "$j/arcspot/quadro.arcq" "$pasta/volta/arcspot/"; cp "$saida/ArcspotRepetir.exe" "$pasta/volta/"; cp "$dxvk" "$pasta/volta/d3d9.dll"
+    (cd "$pasta/volta" && no_wine n ArcspotRepetir.exe arcspot/quadro.arcq -api d3d9.dll -vezes 1 >/dev/null) || true
+    grep -q "com a do jogo *\(IDENTICA\|IGUAL\)" "$pasta/volta/arcspot/quadro.txt" || falhou "o quadro gravado com o motor" "$pasta/volta/arcspot/quadro.txt"
     ! grep -q "FALTA\|PAROU" "$j/arcspot/motor.log" || falhou "faltou algo no motor" "$j/arcspot/motor.log"
     [ -f "$j/arcspot/motor_abrindo.txt" ] || falhou "a marca de seguranca" "$log"
     (cd "$j" && no_wine n jogo.exe >/dev/null) || falhou "o jogo depois da marca" "$log"

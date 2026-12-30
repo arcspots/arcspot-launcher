@@ -7,7 +7,7 @@ namespace arc {
 namespace quadro_gravado {
 namespace {
 
-#define POSICAO(nome) static_cast<uint32_t>(posicao_de(#nome))
+#define POSICAO(nome) static_cast<uint32_t>(ARC_POSICAO(nome))
 
 constexpr uint32_t kDesenhos[] = {POSICAO(DrawPrimitive), POSICAO(DrawIndexedPrimitive), POSICAO(DrawPrimitiveUP),
                                   POSICAO(DrawIndexedPrimitiveUP)};

@@ -51,4 +51,13 @@ constexpr int posicao_de(const char* nome) {
     return -1;
 }
 
+// A posição já pronta no programa compilado. Chamar posicao_de no meio de uma função não garante isso: o Visual Studio
+// procurava o nome de novo a cada pedido do jogo, e o motor próprio gastava cinco vezes mais (1.8.0).
+template <int Posicao>
+struct PosicaoFixa {
+    static_assert(Posicao >= 0, "essa funcao nao existe no d3d9.h");
+    static constexpr int valor = Posicao;
+};
+#define ARC_POSICAO(nome) (::arc::PosicaoFixa<::arc::posicao_de(#nome)>::valor)
+
 }  // namespace arc

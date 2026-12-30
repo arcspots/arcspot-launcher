@@ -323,7 +323,7 @@ HRESULT Bytes::travar(UINT de, UINT n, void** p, DWORD jeito) {
     if (n == 0 || n > tamanho - de) n = tamanho - de;
     return d_->tentar("Lock", [&]() -> HRESULT {
         const bool escreve = !(jeito & D3DLOCK_READONLY);
-        Trava t = {de, n, escreve, false, {}};
+        Trava t = {de, n, {}};
         if (direto_) {
             if ((jeito & D3DLOCK_DISCARD) && tocado_) {  // a placa ainda lê o antigo: o jogo escreve num novo
                 vivo_.aposentar_pedaco(pedaco_.lugar);
@@ -337,46 +337,59 @@ HRESULT Bytes::travar(UINT de, UINT n, void** p, DWORD jeito) {
             }
             if (direto_) {
                 *p = pedaco_.p + de;
-                t.escreve = false;
-                travas_.push_back(t);
+                ++abertas_;
                 return D3D_OK;
             }
         }
+        if (abertas_) notar("o jogo abre dois pedacos do mesmo buffer ao mesmo tempo");
+        // Dentro de um pedaço que já está aberto, a memória é a mesma.
+        for (const Trava& o : travas_) {
+            if (!o.recado.caixa || de < o.de || de + n > o.de + o.n) continue;
+            *p = o.recado.p + (de - o.de);
+            ++abertas_;
+            return D3D_OK;
+        }
+        if (std::any_of(travas_.begin(), travas_.end(), [&](const Trava& o) { return o.recado.caixa && de < o.de + o.n && de + n > o.de; })) falta("Lock em cima de outro pedaco aberto");
         const bool novo = std::none_of(escritos_.begin(), escritos_.end(), [&](const auto& e) { return de < e.second && de + n > e.first; });
         if (copia_.empty() && escreve && (novo || (jeito & D3DLOCK_DISCARD))) {
             t.recado = vivo_.reservar(n);
             *p = t.recado.p;
         } else {
             if (copia_.empty() && !trazer_copia()) return D3DERR_INVALIDCALL;
-            t.na_copia = true;
             *p = copia_.data() + de;
         }
-        travas_.push_back(t);
+        if (escreve) travas_.push_back(t);
+        ++abertas_;
         return D3D_OK;
     });
 }
 HRESULT Bytes::destravar() {
-    if (travas_.empty()) return D3D_OK;
-    const Trava t = travas_.back();
-    travas_.pop_back();
-    if (!t.escreve) return D3D_OK;
+    if (!abertas_ || --abertas_ || travas_.empty()) return D3D_OK;
     return d_->tentar("Unlock", [&] {
-        if (t.recado.caixa) {
-            vivo_.subir_para_buffer(pedaco_.lugar, t.de, t.recado, t.n, no_meio());
-        } else {
-            const Vivo::Recado m = vivo_.reservar(t.n);
-            std::memcpy(m.p, copia_.data() + t.de, t.n);
-            vivo_.subir_para_buffer(pedaco_.lugar, t.de, m, t.n, no_meio());
+        while (!travas_.empty()) {
+            const Trava t = travas_.front();
+            travas_.erase(travas_.begin());
+            mandar(t);
         }
-        std::pair<UINT, UINT> e = {t.de, t.de + t.n};
-        for (size_t i = escritos_.size(); i--;) {
-            if (escritos_[i].second < e.first || escritos_[i].first > e.second) continue;
-            e = {std::min(e.first, escritos_[i].first), std::max(e.second, escritos_[i].second)};
-            escritos_.erase(escritos_.begin() + static_cast<std::ptrdiff_t>(i));
-        }
-        escritos_.push_back(e);
         return D3D_OK;
     });
+}
+void Bytes::mandar(const Trava& t) {
+    if (t.recado.caixa) {
+        if (!copia_.empty()) std::memcpy(copia_.data() + t.de, t.recado.p, t.n);  // feita com este pedaço ainda aberto
+        vivo_.subir_para_buffer(pedaco_.lugar, t.de, t.recado, t.n, no_meio());
+    } else {
+        const Vivo::Recado m = vivo_.reservar(t.n);
+        std::memcpy(m.p, copia_.data() + t.de, t.n);
+        vivo_.subir_para_buffer(pedaco_.lugar, t.de, m, t.n, no_meio());
+    }
+    std::pair<UINT, UINT> e = {t.de, t.de + t.n};
+    for (size_t i = escritos_.size(); i--;) {
+        if (escritos_[i].second < e.first || escritos_[i].first > e.second) continue;
+        e = {std::min(e.first, escritos_[i].first), std::max(e.second, escritos_[i].second)};
+        escritos_.erase(escritos_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    escritos_.push_back(e);
 }
 bool Bytes::trazer_copia() {
     copia_.resize(tamanho);

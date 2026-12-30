@@ -8,7 +8,7 @@ using namespace quadro_gravado;
 
 namespace {
 
-#define POSICAO(nome) static_cast<uint32_t>(posicao_de(#nome))
+#define POSICAO(nome) static_cast<uint32_t>(ARC_POSICAO(nome))
 
 std::string texto(const char* molde, unsigned a, unsigned b = 0, unsigned c = 0) {
     char t[200];

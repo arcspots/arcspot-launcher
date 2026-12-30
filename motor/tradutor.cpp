@@ -18,7 +18,7 @@ enum Registrador : uint32_t {
 };
 enum Instrucao : uint32_t {
     iNada = 0, iMov, iAdd, iSub, iMad, iMul, iRcp, iRsq, iDp3, iDp4, iMin, iMax, iSlt, iSge, iExp, iLog, iLrp = 18, iFrc = 19, iDcl = 31,
-    iPow = 32, iAbs = 35, iNrm = 36, iSinCos = 37, iRep = 38, iEndRep = 39, iIf = 40, iIfc = 41, iElse = 42, iEndIf = 43, iMova = 46,
+    iPow = 32, iAbs = 35, iNrm = 36, iSinCos = 37, iRep = 38, iEndRep = 39, iIf = 40, iIfc = 41, iElse = 42, iEndIf = 43, iSair = 44, iSairSe = 45, iMova = 46,
     iDefB = 47, iDefI = 48, iTexKill = 65, iTex = 66, iDef = 81, iCmp = 88, iDp2Add = 90, iDsx = 91, iDsy = 92, iTexLdd = 93,
     iTexLdl = 95, iComentario = 0xFFFE, iFim = 0xFFFF
 };
@@ -62,8 +62,8 @@ bool forma_de(uint32_t qual, Forma& f) {
         case iMad: case iLrp: case iCmp: case iDp2Add: f = {3, true}; return true;
         case iTexLdd: f = {4, true}; return true;
         case iRep: case iIf: case iTexKill: f = {1, false}; return true;
-        case iIfc: f = {2, false}; return true;
-        case iNada: case iElse: case iEndIf: case iEndRep: f = {0, false}; return true;
+        case iIfc: case iSairSe: f = {2, false}; return true;
+        case iNada: case iSair: case iElse: case iEndIf: case iEndRep: f = {0, false}; return true;
         default: return false;
     }
 }
@@ -374,7 +374,7 @@ private:
     void instrucao(uint32_t p, const uint32_t* a) {
         const uint32_t qual = p & 0xFFFF, controle = p >> 16 & 0xFF;
         if (qual == iNada || qual == iDcl || qual == iDef || qual == iDefI) return;
-        if (qual == iIf || qual == iIfc || qual == iElse || qual == iEndIf || qual == iRep || qual == iEndRep) return bloco(qual, controle, a);
+        if (qual == iIf || qual == iIfc || qual == iElse || qual == iEndIf || qual == iRep || qual == iEndRep || qual == iSair || qual == iSairSe) return bloco(qual, controle, a);
         if (qual == iTexKill) {
             const uint32_t m = mascara_de(a[0]), v = m_.fazer(kLoad, v4_, {variavel_ou_entrada(a[0])});
             const uint32_t nunca = zero4_;  // as partes fora da máscara não contam
@@ -528,6 +528,20 @@ private:
             por(m_.codigo, kBranchConditional, {m_.fazer(kSLessThan, logico_, {m_.fazer(kLoad, inteiro_, {b.conta}), limite}), dentro, b.fim});
             aqui(dentro);
             blocos_.push_back(b);
+        } else if (qual == iSair || qual == iSairSe) {
+            const auto laco = std::find_if(blocos_.rbegin(), blocos_.rend(), [](const Bloco& b) { return b.repete; });
+            if (laco == blocos_.rend()) return void(erro_ = "uma saida fora de uma repeticao");
+            const uint32_t depois = m_.novo();
+            if (qual == iSairSe) {
+                Op op = kFEqual;
+                if (!comparacao(controle, op)) return void(erro_ = "uma comparacao desconhecida");
+                const uint32_t x = parte(ler(a), 0), y = parte(ler(a), 0), sim = m_.fazer(op, logico_, {x, y});
+                por(m_.codigo, kSelectionMerge, {depois, 0});
+                por(m_.codigo, kBranchConditional, {sim, laco->fim, depois});
+            } else {
+                ir(laco->fim);
+            }
+            aqui(depois);
         } else {
             if (blocos_.empty() || blocos_.back().repete != (qual == iEndRep)) return void(erro_ = "um bloco fora do lugar");
             Bloco& b = blocos_.back();

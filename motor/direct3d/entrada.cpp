@@ -39,13 +39,19 @@ void anotar(const std::string& linha) {
     std::fprintf(f, "%s%s\r\n", hora, linha.c_str());
     std::fclose(f);
 }
-HRESULT falta(const char* o_que) {
+namespace {
+void uma_vez(const std::string& linha) {
     static std::mutex tranca;
     static std::set<std::string> ditos;
     const std::lock_guard<std::mutex> t(tranca);
-    if (ditos.size() < 200 && ditos.insert(o_que).second) anotar(std::string("FALTA: ") + o_que);
+    if (ditos.size() < 200 && ditos.insert(linha).second) anotar(linha);
+}
+}  // namespace
+HRESULT falta(const char* o_que) {
+    uma_vez(std::string("FALTA: ") + o_que);
     return D3DERR_INVALIDCALL;
 }
+void notar(const char* o_que) { uma_vez(std::string("nota: ") + o_que); }
 
 bool da_para_criar(uint32_t formato, DWORD uso, uint32_t classe) {
     const Formato f = formato_de(formato);

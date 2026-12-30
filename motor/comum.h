@@ -23,7 +23,7 @@ namespace arc {
 
 using namespace quadro_gravado;
 
-#define POSICAO(nome) static_cast<uint32_t>(posicao_de(#nome))
+#define POSICAO(nome) static_cast<uint32_t>(ARC_POSICAO(nome))
 
 constexpr uint32_t kLugares = 20;         // 16 texturas dos pontos e 4 dos vértices
 constexpr uint32_t kFluxos = 16;

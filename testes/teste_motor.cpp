@@ -136,6 +136,20 @@ TESTE("motor: traduz um shader de pontos com texturas de toda forma, repeticao, 
     }
 }
 
+TESTE("motor: sai de uma repeticao pelo meio, como o SMAA faz") {
+    Codigo c(true);
+    c.por(48, {para(I, 0), 8, 0, 0, 0}).por(81, {para(C, 0), real(0.5f), real(2), real(-1), real(0)});
+    c.por(1, {para(R, 0), de(C, 0)});
+    c.por(38, {de(I, 0)});
+    c.por(45 | 1u << 16, {de(R, 0, 0), de(C, 1, 0)});                                // breakc_gt
+    c.por(41 | 4u << 16, {de(R, 0, 0), de(C, 0, 0xFF)}).por(44).por(42).por(2, {para(R, 0), de(R, 0), de(C, 0)}).por(43);  // if_lt, break, else
+    c.por(39).por(1, {para(CO, 0), de(R, 0)});
+    std::vector<uint32_t> spirv;
+    EXIGE(tudo(c.fim(), {}, &spirv) == "" && !spirv.empty());
+    EXIGE(tudo(Codigo(true).por(44).fim(), {}) != "");                                       // sai do que nao repete
+    EXIGE(tudo(Codigo(true).por(45 | 1u << 16, {de(R, 0), de(R, 0)}).fim(), {}) != "");
+}
+
 TESTE("motor: o que ele nao conhece vira um erro com nome") {
     Shader s;
     const uint32_t velho[] = {0xFFFE0101, 0xFFFF};

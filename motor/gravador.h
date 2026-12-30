@@ -411,7 +411,7 @@ struct Gravador {
         if (!de.id || !para.id) return;
         const Comum::Coisa &a = comum.coisas[de.id - 1], &b = comum.coisas[para.id - 1];
         if (!a.imagem || !b.imagem) return;
-        if (comum.ao_vivo && (!a.geral || !b.geral)) return comum.problema("uma copia entre texturas comuns");
+        if (!b.geral) return comum.problema("uma copia para uma textura comum");
         if (a.formato.profundidade || b.formato.profundidade) return comum.problema("uma copia de profundidade");
         fechar_etapa();
         const auto canto = [&](const Superficie& s, size_t em) {
@@ -420,6 +420,7 @@ struct Gravador {
             return std::array<int32_t, 4>{0, 0, static_cast<int32_t>(t.width), static_cast<int32_t>(t.height)};
         };
         const std::array<int32_t, 4> ra = canto(de, 12), rb = canto(para, 44);
+        if (!a.geral) mudar(a.imagem, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, kGeral);
         const VkImageSubresourceLayers sa = {VK_IMAGE_ASPECT_COLOR_BIT, de.nivel, de.face, 1}, sb = {VK_IMAGE_ASPECT_COLOR_BIT, para.nivel, para.face, 1};
         if (a.formato.f == b.formato.f && ra[2] - ra[0] == rb[2] - rb[0] && ra[3] - ra[1] == rb[3] - rb[1]) {
             const VkImageCopy k = {sa, {ra[0], ra[1], 0}, sb, {rb[0], rb[1], 0}, {static_cast<uint32_t>(ra[2] - ra[0]), static_cast<uint32_t>(ra[3] - ra[1]), 1}};
@@ -428,6 +429,7 @@ struct Gravador {
             const VkImageBlit k = {sa, {{ra[0], ra[1], 0}, {ra[2], ra[3], 1}}, sb, {{rb[0], rb[1], 0}, {rb[2], rb[3], 1}}};
             v.CmdBlitImage(c, a.imagem, kGeral, b.imagem, kGeral, 1, &k, ler_em<uint32_t>(p, 64) >= 2 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
         }
+        if (!a.geral) mudar(a.imagem, VK_IMAGE_ASPECT_COLOR_BIT, kGeral, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         barreira();
         ++etapa;
     }
