@@ -96,6 +96,16 @@ conferir_motor() {
     echo "  motor proprio: $(tail -n 1 "$1/motor.txt")"
 }
 
+# Roda um jogo de teste pelo DXVK, para saber a resposta certa.
+referencia() {
+    local vez
+    for vez in 1 2 3; do
+        (cd "$pasta/dxvk" && no_wine n "$@" >"$pasta/dxvk.txt") && return 0
+        echo "  o DXVK caiu na tentativa $vez, com $1"
+    done
+    return 1
+}
+
 # O motor no lugar do Direct3D 9, com o jogo rodando: a arcspot_motor.dll contra o DXVK.
 conferir_no_jogo() {
     echo "O motor proprio dentro do jogo"
@@ -103,15 +113,16 @@ conferir_no_jogo() {
     mkdir -p "$pasta"/{dxvk,motor,jogo/arcspot}
     cp "$saida/vivo.exe" "$pasta/dxvk"; cp "$dxvk" "$pasta/dxvk/d3d9.dll"
     cp "$saida/vivo.exe" "$pasta/motor"; cp "$saida/arcspot_motor.dll" "$pasta/motor/d3d9.dll"
-    local de
-    for de in dxvk motor; do (cd "$pasta/$de" && no_wine n vivo.exe >"$pasta/$de.txt") || falhou "o segundo jogo de teste ($de)" "$pasta/$de.txt"; done
+    # O DXVK é só a referência, e com a placa simulada ele às vezes cai na parte das threads (nas máquinas do GitHub).
+    # Por isso ele tem três tentativas. O motor tem uma: se cair, é defeito nosso.
+    referencia vivo.exe || falhou "o segundo jogo de teste (dxvk)" "$pasta/dxvk.txt"
+    (cd "$pasta/motor" && no_wine n vivo.exe >"$pasta/motor.txt") || falhou "o segundo jogo de teste (motor)" "$pasta/motor.txt"
     diff "$pasta/dxvk.txt" "$pasta/motor.txt" || falhou "o motor respondeu diferente do DXVK" ""
     echo "  buffers, texturas, alvos, perguntas, threads e Reset: as mesmas respostas e as mesmas imagens"
 
-    for de in dxvk motor; do
-        cp "$saida/acaso.exe" "$pasta/$de"
-        (cd "$pasta/$de" && no_wine n acaso.exe 1 12 >"$pasta/$de.txt") || falhou "o jogo sorteado ($de)" "$pasta/$de.txt"
-    done
+    cp "$saida/acaso.exe" "$pasta/dxvk"; cp "$saida/acaso.exe" "$pasta/motor"
+    referencia acaso.exe 1 12 || falhou "o jogo sorteado (dxvk)" "$pasta/dxvk.txt"
+    (cd "$pasta/motor" && no_wine n acaso.exe 1 12 >"$pasta/motor.txt") || falhou "o jogo sorteado (motor)" "$pasta/motor.txt"
     diff "$pasta/dxvk.txt" "$pasta/motor.txt" || falhou "o jogo sorteado saiu diferente do DXVK" ""
     echo "  180 mil desenhos sorteados, com o mapa carregando em outra thread: as mesmas imagens"
 
