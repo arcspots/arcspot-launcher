@@ -152,15 +152,17 @@ The rule was tuned on only three recordings, so its threshold is a reasonable gu
 
 ### Who uses the CPU
 
-Since 1.5.0, a benchmark recording also says which threads and programs used the CPU. In the game at 1920x1080 on Vulkan, effects off, 38.6 seconds at 40 FPS:
+Since 1.5.0, a benchmark recording also says which threads and programs used the CPU. Two recordings in the game, at 1920x1080 on Vulkan, in different scenes:
 
-| | |
-|---|---|
-| Time waiting in `Present` | 0.01 ms per frame: the display and the GPU queue were not holding it |
-| Game thread that draws | busy 89% of the time |
-| DXVK thread that turns calls into Vulkan (`dxvk-cs`) | 90% of one core |
+| | 38.6 s, effects off | 51.2 s, effects on |
+|---|---|---|
+| Frame rate | 40.0 FPS | 49.3 FPS |
+| Waiting in `Present`, per frame | 0.01 ms | 0.01 ms |
+| Game thread that draws | busy 89% of the time | 36% |
+| DXVK thread that turns calls into Vulkan (`dxvk-cs`) | 90% of one core | 31% |
+| Busiest other game thread | 63% | 66% |
 
-Two threads are nearly full at once, one on each side of the Direct3D 9 calls. The own renderer can only take work off the second one and off the cost of each call, so any gain has to be measured before it is claimed.
+The limit moves with the scene. In the first, the two threads on each side of the Direct3D 9 calls are nearly full, and the own renderer could take work off the second one. In the second, no thread is full: the one that draws spends most of the frame waiting, outside `Present`, and this recording can't say for what. A lighter `dxvk-cs` would probably change little there, so any gain has to be measured scene by scene.
 
 ## Build and run
 

@@ -98,6 +98,8 @@ Uma lição: o motor primeiro saiu mais claro que o jogo. Quando o vértice já 
 
 Uma medição no jogo (29/12/2026, versão 1.5.0, Vulkan, 1920x1080, sem efeitos) ajuda a dizer o que o motor precisa atacar: 40 FPS, espera de 0,01 ms na entrega, a thread que desenha trabalhando 89% do tempo e a `dxvk-cs`, que transforma os pedidos em Vulkan, 90% de um núcleo. As duas estão quase cheias ao mesmo tempo. Trocar só a parte do DXVK não basta se a lógica do jogo continuar segurando a primeira; por isso o ganho só vai ser prometido depois de medido.
 
+Outra medição, meia hora depois e em outra cena (1.6.0, com efeitos), mostrou o contrário: 49 FPS, a thread que desenha em 36%, a `dxvk-cs` em 31% e nenhuma thread cheia. Ali quem desenha passa a maior parte do quadro esperando, fora do `Present`, e a medição não diz por quem. Pode ser outra thread do jogo ou a placa. Nessa cena, aliviar a `dxvk-cs` deve render pouco. Falta uma linha do tempo no mesmo lugar para saber.
+
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 
 ## 4.0: gráficos novos
