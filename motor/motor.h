@@ -28,6 +28,8 @@ public:
     std::string carregar(std::FILE* f);
     // Do mesmo ponto de partida, sempre. `ate` para depois de tantos desenhos; 0 é o quadro inteiro.
     std::string repetir(Tempo& t, uint32_t ate = 0);
+    // Faz a conta do quadro sem chamar o Vulkan, para separar o custo do motor do custo do driver.
+    std::string ensaiar(double& ms);
     // A tela, ou o alvo em que o desenho parou, nos bytes do Direct3D 9.
     quadro_gravado::ImagemGravada imagem(bool do_alvo_atual = false);
 

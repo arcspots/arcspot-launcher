@@ -16,7 +16,7 @@ In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 
 
 ## Where the project is
 
-Current version: **1.6.0**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
+Current version: **1.6.1**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
 
 | Milestone | State | What it gives |
 |---|---|---|
@@ -31,7 +31,7 @@ What has been confirmed, and where:
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
 | Frame capture and replay | A street frame (6,706 draws, 41,112 calls) replayed outside the game on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
-| Own Vulkan renderer | Four frames captured in the game drawn on a software GPU, with no validation errors. Not yet run on a real graphics card |
+| Own Vulkan renderer | Runs on the game's GTX 1050. On a software GPU, five captured frames match DXVK on that same GPU to within 4/255 in every pixel |
 | Bottleneck diagnosis | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Skipping the water reflection | Same image in two captured frames. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
 | Skipping shadow draws that paint nothing | Same image in three captured frames, up to rounding. In the game, at 33 FPS and limited by the CPU: no gain, so it stays off by default |
@@ -56,26 +56,39 @@ flowchart LR
 
 | Step | State |
 |---|---|
-| 1. Draw a captured frame straight on Vulkan | Built in 1.6.0. Next: run it on the game's PC, compare and time it there |
+| 1. Draw a captured frame straight on Vulkan | Done in 1.6.0, corrected in 1.6.1. Next: time 1.6.1 on the game's PC |
 | 2. Record commands on several threads | Next |
 | 3. Run live inside the game, as an option, with today's path as the fallback | Later |
 
 What step 1 already does:
 
-- **Translates every shader in the four captured frames:** 689 of 689, all shader model 3, written straight to SPIR-V with no outside compiler and all accepted by `spirv-val`.
+- **Translates every shader in the five captured frames:** 809 of 809 (shaders shared by two frames count twice), all shader model 3, written straight to SPIR-V with no outside compiler and all accepted by `spirv-val`.
 - **Draws the whole frame:** up to 9,505 draws, four render targets at once, instancing, stencil, alpha test, clip planes, and the old draws that have no shader.
 - **Says what it can't do.** An unknown instruction, format or state is reported by name instead of drawn wrong in silence.
 
-Points within 2/255 of the image the game produced, both paths on the same software GPU (Mesa llvmpipe), which rounds differently from the GTX 1050 that made the originals:
+**Image, on the same software GPU (Mesa llvmpipe).** Version 1.6.1 against the Direct3D 9 replay through DXVK:
 
-| Captured frame | Draws | Through DXVK | Own renderer |
-|---|---|---|---|
-| Stairwell | 532 | 98.1% | 97.6% |
-| Street | 6,706 | 97.9% | 97.0% |
-| Car by the sea | 2,415 | 91.1% | 84.1% |
-| Heavy street | 9,505 | 99.2% | 98.8% |
+| Captured frame | Draws | Largest difference, out of 255 |
+|---|---|---|
+| Stairwell | 532 | 0 |
+| Apartment | 600 | 2 |
+| Car by the sea | 2,415 | 4 |
+| Street | 6,706 | 3 |
+| Heavy street | 9,505 | 1 |
 
-There is no speed claim here yet: a software GPU can't answer that. **Repetir quadro** in the launcher now runs both paths in turns and writes both times, so the answer will come from the real card.
+**Time, on the GTX 1050.** Version 1.6.0, medians of alternated runs:
+
+| Captured frame | | CPU | GPU | Total |
+|---|---|---|---|---|
+| Heavy street | Direct3D 9 through DXVK | 4.4 ms | 24.5 ms | 25.0 ms |
+| | Own renderer | 10.4 ms | 26.4 ms | 28.0 ms |
+| Apartment | Direct3D 9 through DXVK | 0.4 ms | 11.8 ms | 12.5 ms |
+| | Own renderer | 1.2 ms | 11.5 ms | 12.6 ms |
+
+So the first version was slower in the heavy frame. DXVK's CPU number leaves out its second thread, so the total is the fair comparison. Those results led to two fixes in 1.6.1, not yet timed on that card:
+
+- **Less work per draw.** It sent about 2 KB of shader constants per draw, mostly unused. Now each shader gets only the ones it reads: 5.2 MB per heavy frame instead of 19.9 MB. State that did not change is no longer sent again.
+- **A 1/128 pixel shift.** The image differed from the game's along edges (96.7% of the apartment's points within 2/255). Every full-screen pass was shifted by 1/128 of a pixel, and the error added up from pass to pass.
 
 ## What it does
 
@@ -185,7 +198,7 @@ testes/testar.sh
 
 `testar.sh` also checks the shader translator: hand-written shaders, with every bit flipped in turn, and `spirv-val` on the result.
 
-A second suite uses real Direct3D 9 implementations: a small game is captured and replayed under Wine and under [DXVK](https://github.com/doitsujin/dxvk), and the images must be identical. The same frame then goes through the own renderer with the Vulkan validation layer on: it must be silent, and at least 99% of the points must be within 2/255.
+A second suite uses real Direct3D 9 implementations: a small game is captured and replayed under Wine and under [DXVK](https://github.com/doitsujin/dxvk), and the images must be identical. The same frame then goes through the own renderer with the Vulkan validation layer on: it must be silent, and at least 99.9% of the points must be within 2/255.
 
 ```bash
 testes/testar_real.sh [path to DXVK's 32-bit d3d9.dll]

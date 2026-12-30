@@ -173,6 +173,32 @@ std::string Placa::abrir(bool validar) {
     return "";
 }
 
+namespace {
+template <class R, class... A>
+R VKAPI_CALL nada(A...) {
+    return R();
+}
+template <class R, class... A>
+void por_nada(R(VKAPI_PTR*& f)(A...)) {
+    f = &nada<R, A...>;
+}
+}  // namespace
+
+void Placa::fingir(bool sim) {
+    if (sim == !de_verdade_.empty()) return;
+    size_t i = 0;
+#define X(nome)                                                                              \
+    if (sim) {                                                                               \
+        de_verdade_.push_back(reinterpret_cast<PFN_vkVoidFunction>(nome));                   \
+        por_nada(nome);                                                                      \
+    } else {                                                                                 \
+        nome = reinterpret_cast<PFN_vk##nome>(de_verdade_[i++]);                             \
+    }
+    ARC_VK_COMANDOS(X)
+#undef X
+    if (!sim) de_verdade_.clear();
+}
+
 bool Placa::aceita(VkFormat f, VkFormatFeatureFlags uso) const {
     VkFormatProperties p = {};
     GetPhysicalDeviceFormatProperties(fisica_, f, &p);
@@ -180,24 +206,30 @@ bool Placa::aceita(VkFormat f, VkFormatFeatureFlags uso) const {
 }
 
 std::pair<Placa::Bloco*, VkDeviceSize> Placa::guardar(const VkMemoryRequirements& r, VkMemoryPropertyFlags quer, VkMemoryPropertyFlags prefere, bool de_imagem) {
-    uint32_t tipo = VK_MAX_MEMORY_TYPES;
+    const bool enxergar = quer & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+    Bloco b = {VK_NULL_HANDLE, r.size > kBloco / 4 ? r.size : kBloco, r.size, 0, de_imagem, nullptr};
+    // O tipo preferido pode não existir, ou ser pequeno e já estar cheio; aí vale o próximo que serve.
     for (const VkMemoryPropertyFlags p : {quer | prefere, quer}) {
-        for (uint32_t i = 0; i < memorias_.memoryTypeCount && tipo == VK_MAX_MEMORY_TYPES; ++i) {
-            if ((r.memoryTypeBits >> i & 1) && (memorias_.memoryTypes[i].propertyFlags & p) == p) tipo = i;
+        for (uint32_t tipo = 0; tipo < memorias_.memoryTypeCount && !b.memoria; ++tipo) {
+            if (!(r.memoryTypeBits >> tipo & 1) || (memorias_.memoryTypes[tipo].propertyFlags & p) != p) continue;
+            for (Bloco& a : blocos_) {
+                if (enxergar && !a.aberta) continue;
+                const VkDeviceSize em = alinhar(a.ocupado, r.alignment);
+                if (a.tipo != tipo || a.de_imagem != de_imagem || em + r.size > a.tamanho) continue;
+                a.ocupado = em + r.size;
+                return {&a, em};
+            }
+            const VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, b.tamanho, tipo};
+            const VkResult deu = AllocateMemory(d, &ai, nullptr, &b.memoria);
+            if (deu == VK_SUCCESS) {
+                b.tipo = tipo;
+                break;
+            }
+            b.memoria = VK_NULL_HANDLE;
+            if (deu != VK_ERROR_OUT_OF_HOST_MEMORY && deu != VK_ERROR_OUT_OF_DEVICE_MEMORY) exigir(deu, "vkAllocateMemory");
         }
     }
-    if (tipo == VK_MAX_MEMORY_TYPES) throw std::bad_alloc();
-    const bool enxergar = quer & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-    for (Bloco& b : blocos_) {
-        if (enxergar && !b.aberta) continue;
-        const VkDeviceSize em = alinhar(b.ocupado, r.alignment);
-        if (b.tipo != tipo || b.de_imagem != de_imagem || em + r.size > b.tamanho) continue;
-        b.ocupado = em + r.size;
-        return {&b, em};
-    }
-    Bloco b = {VK_NULL_HANDLE, r.size > kBloco / 4 ? r.size : kBloco, r.size, tipo, de_imagem, nullptr};
-    const VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, b.tamanho, tipo};
-    exigir(AllocateMemory(d, &ai, nullptr, &b.memoria), "vkAllocateMemory");
+    if (!b.memoria) throw std::bad_alloc();
     usada += static_cast<size_t>(b.tamanho);
     blocos_.push_back(b);
     if (enxergar) {
@@ -218,7 +250,7 @@ Buffer Placa::buffer(VkDeviceSize tamanho, VkBufferUsageFlags uso, Onde onde) {
     GetBufferMemoryRequirements(d, b.b, &r);
     const VkMemoryPropertyFlags visivel = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     const VkMemoryPropertyFlags na_placa = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, guardada = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
-    const auto m = guardar(r, onde == Onde::kNaPlaca ? na_placa : visivel, onde == Onde::kLer ? guardada : 0, false);
+    const auto m = guardar(r, onde == Onde::kNaPlaca ? na_placa : visivel, onde == Onde::kLer ? guardada : onde == Onde::kEscreverSempre ? na_placa : 0, false);
     exigir(BindBufferMemory(d, b.b, m.first->memoria, m.second), "vkBindBufferMemory");
     if (m.first->aberta) b.memoria = m.first->aberta + m.second;
     return b;

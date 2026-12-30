@@ -138,6 +138,13 @@ std::string medir_motor(const std::wstring& arquivo, arc::Repetidor& r, unsigned
     m.etapas = motor.numeros().etapas;
     m.pipelines = motor.numeros().pipelines;
     m.problemas = motor.problemas();
+    m.enviados_mb = static_cast<double>(motor.numeros().enviados) / 1048576;
+    std::vector<double> contas(5);
+    for (double& ms : contas) {
+        erro = motor.ensaiar(ms);
+        if (!erro.empty()) return erro;
+    }
+    m.conta_ms = arc::mediana(contas);
     return "";
 }
 
@@ -209,6 +216,11 @@ int wmain(int n, wchar_t** args) {
     res.placa = r.placa();
     res.dll = estreito(api);
     res.nota = nota;
+    SYSTEMTIME h = {};
+    GetLocalTime(&h);
+    char quando[64];
+    std::snprintf(quando, sizeof quando, "ARCSPOT %s em %04u-%02u-%02u %02u:%02u", ARCSPOT_VERSAO, h.wYear, h.wMonth, h.wDay, h.wHour, h.wMinute);
+    res.quando = quando;
     arc::Imagem32 do_jogo;
     if (!g.imagem.bytes.empty()) do_jogo = arc::abrir_pontos(g.imagem.largura, g.imagem.altura, g.imagem.formato, g.imagem.bytes.data(), g.imagem.por_linha);
     r.repetir(false);
@@ -241,6 +253,7 @@ int wmain(int n, wchar_t** args) {
     res.inteiro = inteiro.medidas();
     res.enxuto = enxuto.medidas();
     res.problemas = r.problemas();
+    res.parou = "medir as etapas";
     // Já salva: se a parte seguinte parar no meio, o que foi medido até aqui não se perde.
     if (!salvar_texto(pasta + L"quadro.txt", arc::relatorio(g, res))) return falhou("nao deu para salvar o quadro.txt", L"");
 
@@ -265,6 +278,7 @@ int wmain(int n, wchar_t** args) {
     }
     if (com_motor) {
         res.motor.tentou = true;
+        res.parou = "desenhar com o motor proprio";
         res.motor.erro = "comecou e nao terminou";  // o que fica escrito se o driver derrubar o programa no meio
         if (!salvar_texto(pasta + L"quadro.txt", arc::relatorio(g, res))) return falhou("nao deu para salvar o quadro.txt", L"");
         std::printf("Desenhando com o motor proprio...\n");
@@ -276,6 +290,7 @@ int wmain(int n, wchar_t** args) {
             salvar_png(pasta + L"quadro_motor.png", feita.largura, feita.altura, feita.px);
         }
     }
+    res.parou.clear();
     const std::string t = arc::relatorio(g, res);
     std::printf("\n%s", t.c_str());
     if (!salvar_texto(pasta + L"quadro.txt", t)) return falhou("nao deu para salvar o quadro.txt", L"");

@@ -54,12 +54,16 @@ struct MedidaDoMotor {
     std::string erro;  // vazio se ele desenhou o quadro
     Diferenca com_o_jogo, com_o_d3d9;
     Medidas d3d9, motor;  // alternados um com o outro
+    double conta_ms = 0;  // do processador, quanto é a conta do motor; o resto é o driver
+    double enviados_mb = 0;
     uint32_t desenhos = 0, etapas = 0, pipelines = 0;
     std::vector<std::string> problemas;
 };
 
 struct Resultado {
     std::string placa, dll, nota;
+    std::string quando;  // a versão do ArcspotRepetir e a hora
+    std::string parou;   // em que parte está; vazio quando chega ao fim
     Diferenca com_o_jogo, entre_repeticoes, sem_repetidos;
     Medidas inteiro, enxuto;  // todos os pedidos, e sem os repetidos
     Medidas base_dos_cortes;  // o quadro inteiro, medido alternando com eles

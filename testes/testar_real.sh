@@ -78,7 +78,7 @@ conferir() {  # nome, de onde vem a d3d9.dll (b: do Wine, n: ao lado do jogo)
 # que só existe em 64. O Direct3D do Wine arredonda diferente; a comparação ponto por ponto é com o DXVK.
 conferir_motor() {
     local texto=$1/arcspot/quadro.txt minimo=0
-    [ "$2" != DXVK ] || minimo=99
+    [ "$2" != DXVK ] || minimo=99.9
     grep -q "^O motor proprio" "$texto" && ! grep -q "nao desenhou\|FALTA NO MOTOR" "$texto" || falhou "o motor proprio" "$texto"
     [ "$(head -c 4 "$1/arcspot/quadro_motor.png" | tail -c 3)" = PNG ] || falhou "quadro_motor.png nao saiu" ""
     timeout 120 "$saida/motor" "$1/arcspot/quadro.arcq" -validar -vezes 2 -minimo $minimo >"$1/motor.txt" || falhou "o motor com a camada de conferencia" "$1/motor.txt"

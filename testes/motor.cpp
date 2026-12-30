@@ -70,6 +70,9 @@ int main(int n, char** a) {
         erro = m.repetir(t, ate);
         std::printf("cpu %.2f ms, placa %.2f ms, total %.2f ms\n", t.cpu_ms, t.placa_ms, t.total_ms);
     }
+    double conta = 0;
+    if (erro.empty() && !ate) erro = m.ensaiar(conta);
+    std::printf("so a conta do motor, sem o driver: %.2f ms\n", conta);
     const arc::Numeros& q = m.numeros();
     std::printf("%u desenhos, %u etapas, %u pipelines, %u trocas de pipeline, %u de textura, %zu KB enviados\n", q.desenhos, q.etapas, q.pipelines,
                 q.trocas_de_pipeline, q.trocas_de_textura, q.enviados / 1024);

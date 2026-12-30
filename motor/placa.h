@@ -14,22 +14,26 @@
     X(DestroyInstance) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceFeatures2) \
     X(GetPhysicalDeviceFormatProperties) X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceQueueFamilyProperties) \
     X(CreateDevice) X(GetDeviceProcAddr)
-#define ARC_VK_DEVICE(X) \
-    X(DestroyDevice) X(GetDeviceQueue) X(DeviceWaitIdle) X(QueueSubmit) X(AllocateMemory) X(FreeMemory) X(MapMemory) \
-    X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) \
-    X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) X(CreateImageView) X(DestroyImageView) \
-    X(CreateSampler) X(DestroySampler) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) \
-    X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) \
-    X(CreateQueryPool) X(DestroyQueryPool) X(GetQueryPoolResults) X(CmdResetQueryPool) X(CmdWriteTimestamp2) \
-    X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) X(CreateDescriptorPool) X(DestroyDescriptorPool) \
-    X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(DestroyPipelineLayout) \
-    X(CreateShaderModule) X(DestroyShaderModule) X(CreateGraphicsPipelines) X(DestroyPipeline) \
+// As que o motor chama enquanto desenha um quadro.
+#define ARC_VK_COMANDOS(X) \
+    X(QueueSubmit) X(BeginCommandBuffer) X(EndCommandBuffer) X(CmdResetQueryPool) X(CmdWriteTimestamp2) \
     X(CmdPipelineBarrier2) X(CmdBeginRendering) X(CmdEndRendering) X(CmdClearAttachments) X(CmdClearColorImage) \
     X(CmdClearDepthStencilImage) X(CmdCopyBuffer) X(CmdCopyBufferToImage) X(CmdCopyImageToBuffer) X(CmdCopyImage) X(CmdBlitImage) \
     X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers2) X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdSetBlendConstants) X(CmdSetCullMode) X(CmdSetPrimitiveTopology) \
     X(CmdSetDepthTestEnable) X(CmdSetDepthWriteEnable) X(CmdSetDepthCompareOp) X(CmdSetStencilTestEnable) X(CmdSetStencilOp) \
     X(CmdSetStencilCompareMask) X(CmdSetStencilWriteMask) X(CmdSetStencilReference)
+#define ARC_VK_DEVICE(X) \
+    X(DestroyDevice) X(GetDeviceQueue) X(DeviceWaitIdle) X(AllocateMemory) X(FreeMemory) X(MapMemory) \
+    X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) \
+    X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) X(CreateImageView) X(DestroyImageView) \
+    X(CreateSampler) X(DestroySampler) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) \
+    X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) X(AllocateCommandBuffers) \
+    X(CreateQueryPool) X(DestroyQueryPool) X(GetQueryPoolResults) \
+    X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) X(CreateDescriptorPool) X(DestroyDescriptorPool) \
+    X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(DestroyPipelineLayout) \
+    X(CreateShaderModule) X(DestroyShaderModule) X(CreateGraphicsPipelines) X(DestroyPipeline) \
+    ARC_VK_COMANDOS(X)
 
 namespace arc {
 
@@ -49,7 +53,7 @@ public:
     // Vazio se deu certo. `validar` liga a camada de conferência do Vulkan, se ela estiver instalada.
     std::string abrir(bool validar);
 
-    enum class Onde { kNaPlaca, kEscrever, kLer };
+    enum class Onde { kNaPlaca, kEscrever, kEscreverSempre, kLer };  // o terceiro muda todo quadro: na placa, se couber
     // Estes lançam std::bad_alloc quando a memória acaba.
     Buffer buffer(VkDeviceSize tamanho, VkBufferUsageFlags uso, Onde onde);
     VkImage imagem(const VkImageCreateInfo& info);
@@ -57,6 +61,10 @@ public:
     static void exigir(VkResult r, const char* funcao);
 
     bool aceita(VkFormat f, VkFormatFeatureFlags uso) const;
+
+    // Troca as funções que gravam comandos por outras que não fazem nada, e devolve ao trocar de novo.
+    // Serve para medir só a conta do motor. Quem usa cuida de não esperar pela placa no meio.
+    void fingir(bool sim);
 
 #define X(nome) PFN_vk##nome nome = nullptr;
     ARC_VK_INSTANCIA(X)
@@ -82,6 +90,7 @@ private:
     std::pair<Bloco*, VkDeviceSize> guardar(const VkMemoryRequirements& r, VkMemoryPropertyFlags quer, VkMemoryPropertyFlags prefere, bool de_imagem);
 
     void* dll_ = nullptr;
+    std::vector<PFN_vkVoidFunction> de_verdade_;
     VkInstance instancia_ = VK_NULL_HANDLE;
     VkPhysicalDevice fisica_ = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT ouvinte_ = VK_NULL_HANDLE;

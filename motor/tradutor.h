@@ -19,7 +19,7 @@ constexpr uint32_t lugar_entre(uint32_t uso, uint32_t numero) {
     return 20 + uso - (uso > 4);                                 // NORMAL, TANGENT e outros
 }
 
-// Os números que o jogo ajusta chegam num bloco: primeiro os nossos, depois c0, c1...
+// Os números que o jogo ajusta chegam num bloco: primeiro os nossos, depois os que o shader lê (Shader::lidos).
 constexpr uint32_t kPlanos = 6;
 constexpr uint32_t kNossosDosVertices = kPlanos + 4;  // os planos de corte e os 16 sim ou não
 constexpr uint32_t kNossosDosPontos = 1;              // x é o limite do teste de alfa
@@ -43,6 +43,7 @@ struct Shader {
     uint32_t cores = 0;          // um bit por cor que o shader de pontos escreve
     uint32_t le = 0;             // lugares entre vértices e pontos que o shader de pontos lê
     uint32_t ajustes = 0;        // até qual c ele lê, mais um
+    std::vector<uint32_t> lidos; // quais c o bloco traz, na ordem do bloco: só os lidos, ou todos com `por_endereco`
     bool por_endereco = false;   // lê c[a0 + n]: precisa de todos, com os fixos no meio
     bool escreve_profundidade = false;
 };

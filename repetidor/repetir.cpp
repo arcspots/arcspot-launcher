@@ -415,6 +415,8 @@ void Repetidor::esperar(IDirect3DQuery9* q, void* resposta, DWORD tamanho) {
 }
 
 Tempo Repetidor::repetir(bool sem_repetidos, uint32_t ate, const std::vector<uint8_t>* pular) {
+    // Fecha o quadro anterior: sem isso o DXVK guarda a memória dos comandos de cada repetição até acabar.
+    d_->Present(nullptr, nullptr, nullptr, nullptr);
     // O mesmo ponto de partida, fora da conta: os alvos e os ajustes de quando o quadro começou.
     for (const Antes& a : antes_) d_->UpdateSurface(a.folha, nullptr, a.alvo, nullptr);
     executar(g_.ajustes, false, 0, nullptr);

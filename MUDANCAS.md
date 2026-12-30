@@ -1,5 +1,12 @@
 # Mudanças
 
+## 1.6.1
+
+- O motor próprio agora desenha igual ao DXVK: nos cinco quadros gravados, na mesma placa simulada, nenhum ponto difere mais que 4 em 255. Antes, tudo saía 1/128 de ponto fora do lugar. O erro se somava a cada passagem de tela cheia e aparecia nas bordas.
+- O motor trabalha menos por desenho: manda só os números que cada shader lê (de 19,9 para 5,2 MB no quadro pesado) e só pede ao driver o que mudou. O ganho na GTX 1050 ainda não foi medido.
+- A repetição pelo Direct3D 9 fecha cada quadro. Sem isso, o DXVK guardava a memória dos comandos de cada repetição, e nos quadros pesados ela podia parar no meio.
+- O `quadro.txt` diz a versão que repetiu, a data, se parou antes do fim e quanto do processador é a conta do motor.
+
 ## 1.6.0
 
 - Começo do motor próprio (3.0): o **Repetir quadro** agora também desenha o quadro gravado direto no Vulkan, sem Direct3D no caminho. O `quadro.txt` ganha a parte **O motor proprio**, com a imagem comparada e o tempo dos dois caminhos, medidos alternados. A imagem dele fica em `quadro_motor.png`.

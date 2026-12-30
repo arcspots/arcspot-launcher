@@ -1,5 +1,6 @@
 // O motor próprio, na parte que não precisa de placa: o tradutor de shaders, os desenhos sem shader e os formatos.
 // Os códigos daqui foram escritos à mão para o teste. Com um argumento, guarda os SPIR-V nessa pasta, para o spirv-val.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -105,7 +106,7 @@ TESTE("motor: traduz um shader de vertices com endereco relativo, condicao e pla
     Shader s;
     const auto c = vertices();
     EXIGE(examinar(c.data(), c.size(), s) == "");
-    EXIGE(!s.dos_pontos && s.por_endereco && s.ajustes == kAjustesDosVertices && s.entradas.size() == 2 && s.saidas.size() == 3 && s.texturas == 1);
+    EXIGE(!s.dos_pontos && s.por_endereco && s.ajustes == kAjustesDosVertices && s.lidos.size() == kAjustesDosVertices && s.entradas.size() == 2 && s.saidas.size() == 3 && s.texturas == 1);
     Jeito j;
     std::vector<uint32_t> spirv, com_planos;
     j.le = 1u << lugar_entre(5, 0) | 1u << lugar_entre(3, 0);  // NORMAL ele nao escreve: tem que sair zero
@@ -119,6 +120,9 @@ TESTE("motor: traduz um shader de pontos com texturas de toda forma, repeticao, 
     const auto c = pontos();
     EXIGE(examinar(c.data(), c.size(), s) == "");
     EXIGE(s.dos_pontos && s.cores == 3 && s.texturas == 7 && s.formas[1] == 3 && s.formas[2] == 4 && s.ajustes == 10);
+    // So o que ele le vai para a placa; um ajuste escrito no proprio shader fica de fora.
+    EXIGE(!s.lidos.empty() && s.lidos.size() < 10 && s.lidos.back() == 9 && std::is_sorted(s.lidos.begin(), s.lidos.end()));
+    for (const Shader::Fixo& f : s.fixos) EXIGE(!std::count(s.lidos.begin(), s.lidos.end(), f.qual));
     EXIGE(s.le == (1u << lugar_entre(5, 0) | 1u << lugar_entre(10, 0)));
     for (uint32_t f = 1; f <= 8; ++f) {
         for (const uint32_t b : {0u, 8u}) {

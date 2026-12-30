@@ -76,6 +76,7 @@ std::string examinar(const uint32_t* codigo, size_t palavras, Shader& s) {
     s.dos_pontos = codigo[0] == 0xFFFF0300;
     s.codigo.assign(codigo, codigo + palavras);
     std::string erro;
+    std::array<bool, kAjustesDosVertices> lidos = {};
     const bool inteiro = andar(s.codigo, [&](uint32_t p, const uint32_t* a, size_t n) {
         const uint32_t qual = p & 0xFFFF;
         if (p >> 28 & 1) erro = "uma instrucao com predicado";
@@ -129,7 +130,7 @@ std::string examinar(const uint32_t* codigo, size_t palavras, Shader& s) {
             const uint32_t limite = tipo == rTemporario ? 32 : tipo == rEntrada || tipo == rInteiro || tipo == rSimOuNao || tipo == rTextura ? 16 :
                                     tipo == rAjuste ? (s.dos_pontos ? kAjustesDosPontos : kAjustesDosVertices) : tipo == rOutros ? 2 : 0;
             if (r >= limite) return erro = com_numero("uma leitura do tipo", tipo), false;
-            if (tipo == rAjuste) s.ajustes = std::max(s.ajustes, r + 1);
+            if (tipo == rAjuste) s.ajustes = std::max(s.ajustes, r + 1), lidos[r] = true;
             if (por_endereco(a[i])) {
                 if (tipo != rAjuste || s.dos_pontos || ++i >= n || tipo_de(a[i]) != rEndereco) return erro = "um endereco relativo", false;
                 s.por_endereco = true;
@@ -140,6 +141,11 @@ std::string examinar(const uint32_t* codigo, size_t palavras, Shader& s) {
     });
     if (erro.empty() && !inteiro) erro = "um shader cortado";
     if (s.por_endereco) s.ajustes = kAjustesDosVertices;
+    s.lidos.clear();
+    for (uint32_t r = 0; r < s.ajustes; ++r) {
+        const bool fixo = std::any_of(s.fixos.begin(), s.fixos.end(), [&](const Shader::Fixo& f) { return f.qual == r; });
+        if (s.por_endereco || (lidos[r] && !fixo)) s.lidos.push_back(r);
+    }
     return erro;
 }
 
@@ -283,6 +289,9 @@ private:
         if (!temporarios_[r]) temporarios_[r] = local(v4_, zero4_);
         return temporarios_[r];
     }
+    uint32_t lugar_no_bloco(uint32_t r) const {
+        return static_cast<uint32_t>(std::lower_bound(s_.lidos.begin(), s_.lidos.end(), r) - s_.lidos.begin());
+    }
     uint32_t do_bloco(uint32_t indice) {
         const uint32_t p = m_.fazer(kAccessChain, m_.tipo(kTypePointer, {kUniform, v4_}), {ajustes_, m_.constante(inteiro_, {0}), indice});
         return m_.fazer(kLoad, v4_, {p});
@@ -306,7 +315,7 @@ private:
                     for (const auto& f : s_.fixos) {
                         if (f.qual == r) fixo = &f;
                     }
-                    v = fixo ? m_.constante(v4_, {um(fixo->v[0]), um(fixo->v[1]), um(fixo->v[2]), um(fixo->v[3])}) : do_bloco(m_.constante(inteiro_, {nossos + r}));
+                    v = fixo ? m_.constante(v4_, {um(fixo->v[0]), um(fixo->v[1]), um(fixo->v[2]), um(fixo->v[3])}) : do_bloco(m_.constante(inteiro_, {nossos + lugar_no_bloco(r)}));
                 }
                 break;
             case rOutros: v = r == 0 ? posicao_na_tela() : de_frente(); break;

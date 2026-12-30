@@ -350,6 +350,10 @@ TESTE("quadro: o relatorio conta os pedidos, as etapas e o que faltou") {
     EXIGE(contem(relatorio(g, r), "    1.25") && contem(relatorio(g, r), "FALTA NO MOTOR: um cubo"));
     const std::string t = relatorio(g, r);
     EXIGE(t.rfind("IMAGEM: SEM COMPARACAO\r\nQUADRO: 10.00 ms no processador\r\n", 0) == 0);
+    EXIGE(!contem(t, "INCOMPLETO"));
+    r.parou = "medir as etapas";
+    r.quando = "ARCSPOT 9";
+    EXIGE(contem(relatorio(g, r), "no processador\r\nINCOMPLETO: parou em medir as etapas\r\n\r\n") && contem(relatorio(g, r), "Repetido por ARCSPOT 9\r\n"));
     EXIGE(contem(t, "Os pedidos: 3, sendo 2 desenhos. Repetidos a toa: 0") && contem(t, "-10.0%") && contem(t, "algo (3)") && contem(t, "nao criou"));
     EXIGE(contem(t, "todas as de 256x256 R32F") && contem(t, "   -0.50") && contem(t, "   -2.00"));
     EXIGE(contem(t, "    1  2x2 X8R8G8B8                              2         3          0"));

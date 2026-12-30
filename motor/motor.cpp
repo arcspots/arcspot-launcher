@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -27,7 +28,7 @@ namespace {
 constexpr uint32_t kLugares = 20;         // 16 texturas dos pontos e 4 dos vértices
 constexpr uint32_t kFluxos = 16;
 constexpr uint32_t kTextoVazio = kFluxos; // onde ligamos os números que o formato de vértice não traz
-constexpr VkDeviceSize kPedaco = 4u << 20;
+constexpr VkDeviceSize kPedaco = 4u << 20, kDeposito = 16u << 20;
 constexpr VkImageLayout kGeral = VK_IMAGE_LAYOUT_GENERAL;
 constexpr uint32_t kDesenhosPorEnvio = 500;  // a placa já começa enquanto o resto é preparado
 
@@ -107,6 +108,10 @@ struct Motor::Interno {
     Numeros numeros;
     std::vector<std::string> problemas;
 
+    struct Lugar {  // um pedaço de um buffer grande
+        VkBuffer b = VK_NULL_HANDLE;
+        VkDeviceSize em = 0;
+    };
     struct Coisa {
         // Texturas e alvos
         VkImage imagem = VK_NULL_HANDLE;
@@ -117,7 +122,7 @@ struct Motor::Interno {
         uint32_t cheias = 0;              // quantas partes vieram com conteúdo
         uint32_t escrito = 0;             // em que etapa foi desenhado pela última vez
         // Buffers
-        VkBuffer buffer = VK_NULL_HANDLE;
+        Lugar buffer;
         VkIndexType indice = VK_INDEX_TYPE_UINT16;
         // Shaders e formatos de vértice
         Shader shader;
@@ -125,7 +130,7 @@ struct Motor::Interno {
         bool serve = false;
     };
     std::vector<Coisa> coisas;  // na ordem dos recursos
-    std::unordered_map<uint32_t, VkBuffer> versoes;
+    std::unordered_map<uint32_t, Lugar> versoes;
     std::deque<Coisa> fixas;    // shaders e formatos nossos, para os desenhos sem shader
     std::map<std::vector<uint32_t>, uint32_t> quais_fixas;
 
@@ -298,7 +303,7 @@ struct Motor::Interno {
         switch (r.classe) {
             case kVertices: case kIndices:
                 if (!r.largura) return;
-                o.buffer = v.buffer(r.largura, uso_do_buffer(r), Placa::Onde::kNaPlaca).b;
+                o.buffer = deposito(r.largura);
                 if (r.formato == 102) o.indice = VK_INDEX_TYPE_UINT32;
                 return;
             case kFormatoDeVertice:
@@ -335,11 +340,21 @@ struct Motor::Interno {
         }
         mudar(o.imagem, aspecto, VK_IMAGE_LAYOUT_UNDEFINED, kGeral);
     }
-    static VkBufferUsageFlags uso_do_buffer(const Recurso& r) {
-        return VK_BUFFER_USAGE_TRANSFER_DST_BIT | (r.classe == kVertices ? VK_BUFFER_USAGE_VERTEX_BUFFER_BIT : VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    // Os vértices e os índices do jogo moram juntos em buffers grandes: trocar de um para outro vira só uma
+    // conta, sem pedido ao driver.
+    Buffer deposito_;
+    VkDeviceSize no_deposito = 0;
+    Lugar deposito(VkDeviceSize n) {
+        if (!deposito_.b || no_deposito + n > deposito_.tamanho) {
+            const VkBufferUsageFlags uso = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+            deposito_ = v.buffer(std::max(kDeposito, n), uso, Placa::Onde::kNaPlaca);
+            no_deposito = 0;
+        }
+        const Lugar l = {deposito_.b, no_deposito};
+        no_deposito = (no_deposito + n + 15) / 16 * 16;
+        return l;
     }
 
-    // Um lugar na caixa; se ela encheu, manda tudo e começa de novo.
     uint8_t* reservar(size_t n, VkDeviceSize& em) {
         na_caixa = (na_caixa + 15) & ~static_cast<VkDeviceSize>(15);
         if (na_caixa + n > caixa.tamanho) {
@@ -352,13 +367,13 @@ struct Motor::Interno {
         na_caixa += n;
         return caixa.memoria + em;
     }
-    void encher_buffer(VkBuffer b, const uint8_t* p, size_t n) {
+    void encher_buffer(const Lugar& l, const uint8_t* p, size_t n) {
         for (size_t feito = 0; feito < n;) {
             const size_t agora = std::min<size_t>(n - feito, 8u << 20);
             VkDeviceSize em = 0;
             std::memcpy(reservar(agora, em), p + feito, agora);
-            const VkBufferCopy copia = {em, feito, agora};
-            v.CmdCopyBuffer(c, caixa.b, b, 1, &copia);
+            const VkBufferCopy copia = {em, l.em + feito, agora};
+            v.CmdCopyBuffer(c, caixa.b, l.b, 1, &copia);
             feito += agora;
         }
     }
@@ -371,7 +386,7 @@ struct Motor::Interno {
         VkBuffer guardado = VK_NULL_HANDLE;
         if (o.alvo) {
             const Buffer b = v.buffer(static_cast<VkDeviceSize>(todas) * por_linha, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Placa::Onde::kNaPlaca);
-            encher_buffer(b.b, p, static_cast<size_t>(todas) * por_linha);
+            encher_buffer({b.b, 0}, p, static_cast<size_t>(todas) * por_linha);
             guardado = b.b;
         }
         for (uint32_t l = 0; l < todas; l += de_cada_vez) {
@@ -394,7 +409,7 @@ struct Motor::Interno {
     void encher(const Conteudo& k, const uint8_t* p) {
         const Recurso& r = *g.recurso(k.id);
         Coisa& o = coisas[k.id - 1];
-        if (o.buffer) return encher_buffer(o.buffer, p, r.largura);
+        if (o.buffer.b) return encher_buffer(o.buffer, p, r.largura);
         if (!o.imagem || o.formato.profundidade) return;
         ++o.cheias;
         encher_imagem(r, o, k.face, k.nivel, p);
@@ -414,9 +429,9 @@ struct Motor::Interno {
             if (r.classe != kFolha) mudar(o.imagem, VK_IMAGE_ASPECT_COLOR_BIT, kGeral, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         for (Versao& e : g.versoes) {
-            VkBuffer b = e.id == e.original ? coisas[e.id - 1].buffer : VK_NULL_HANDLE;
-            if (!b && !e.bytes.empty()) b = versoes[e.id] = v.buffer(e.bytes.size(), uso_do_buffer(*g.recurso(e.original)), Placa::Onde::kNaPlaca).b;
-            if (b) {
+            Lugar b = e.id == e.original ? coisas[e.id - 1].buffer : Lugar();
+            if (!b.b && !e.bytes.empty()) b = versoes[e.id] = deposito(e.bytes.size());
+            if (b.b) {
                 barreira();
                 encher_buffer(b, e.bytes.data(), e.bytes.size());
             }
@@ -483,7 +498,7 @@ struct Motor::Interno {
         }
         if (pedaco < pedacos.size()) return;
         const VkBufferUsageFlags uso = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-        const Pedaco p = {v.buffer(std::max(kPedaco, n), uso, Placa::Onde::kEscrever), conjunto(molde_dos_ajustes)};
+        const Pedaco p = {v.buffer(std::max(kPedaco, n), uso, Placa::Onde::kEscreverSempre), conjunto(molde_dos_ajustes)};
         const VkDescriptorBufferInfo bi[] = {{p.b.b, 0, (kNossosDosVertices + kAjustesDosVertices) * 16}, {p.b.b, 0, (kNossosDosPontos + kAjustesDosPontos) * 16}};
         VkWriteDescriptorSet w[2] = {};
         for (uint32_t i = 0; i < 2; ++i) {
@@ -562,7 +577,11 @@ struct Motor::Interno {
     // ------------------------------------------------------------ pipelines
 
     std::map<std::array<uint32_t, 4>, VkShaderModule> modulos;
-    std::unordered_map<Chave, VkPipeline, Embaralhar> pipelines;
+    struct Pronto {
+        VkPipeline p = VK_NULL_HANDLE;
+        uint32_t fluxos = 0;  // um bit por fluxo de vértice que ele lê
+    };
+    std::unordered_map<Chave, Pronto, Embaralhar> pipelines;
 
     // Números de shader e de formato: até a quantidade de recursos são os do quadro; daí em diante, os nossos.
     const Coisa* coisa(uint32_t id) const {
@@ -582,9 +601,9 @@ struct Motor::Interno {
         return m;
     }
 
-    VkPipeline pipeline(const Chave& k) {
-        VkPipeline& p = pipelines[k];
-        if (p) return p;
+    const Pronto& pipeline(const Chave& k) {
+        Pronto& pronto = pipelines[k];
+        if (pronto.p) return pronto;
         const Shader& sv = coisa(k.vertices)->shader;
         Jeito jv, jp;
         jv.planos = k.planos;
@@ -693,15 +712,16 @@ struct Motor::Interno {
         pi.pColorBlendState = &mistura_;
         pi.pDynamicState = &dinamico;
         pi.layout = molde;
-        Placa::exigir(v.CreateGraphicsPipelines(v.d, VK_NULL_HANDLE, 1, &pi, nullptr, &p), "vkCreateGraphicsPipelines");
-        return p;
+        Placa::exigir(v.CreateGraphicsPipelines(v.d, VK_NULL_HANDLE, 1, &pi, nullptr, &pronto.p), "vkCreateGraphicsPipelines");
+        pronto.fluxos = fluxos;
+        return pronto;
     }
 
     // ------------------------------------------------------------ o estado, como o Direct3D 9 guarda
 
     enum Sujo : uint32_t {
         kPipeline = 1, kSujoTexturas = 2, kAjustesV = 4, kAjustesP = 8, kSujoFluxos = 16, kSujoIndices = 32, kFundo = 64, kJanela = 128, kCorFixa = 256,
-        kLado = 512, kTudo = 1023
+        kLado = 512, kSujoShaders = 1024, kTudo = 2047
     };
     struct Estado {
         uint32_t rs[256];
@@ -764,9 +784,24 @@ struct Motor::Interno {
     uint32_t etapa = 0;           // cresce a cada barreira
     uint32_t desenhos_no_envio = 0;
     VkExtent2D area = {};
-    VkPipeline ligado = VK_NULL_HANDLE;
-    VkDescriptorSet texturas_ligadas = VK_NULL_HANDLE, ajustes_ligados = VK_NULL_HANDLE;
-    uint32_t inicio_v = 0, inicio_p = 0, mandados_v = 0, mandados_p = 0, dono_dos_v = 0;
+    // O que o comando atual já tem ligado. Um comando novo começa sem nada.
+    struct Ligado {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        VkDescriptorSet texturas = VK_NULL_HANDLE, ajustes = VK_NULL_HANDLE;
+        VkBuffer fluxo[kFluxos + 1] = {}, indices = VK_NULL_HANDLE;
+        VkDeviceSize em[kFluxos + 1] = {}, passo[kFluxos + 1] = {};
+        VkIndexType tipo_dos_indices = VK_INDEX_TYPE_UINT16;
+        uint32_t figura = ~0u, fundo[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
+    } ligado;
+    uint32_t fluxos_lidos = 0;  // pelo pipeline ligado
+    uint32_t inicio_v = 0, inicio_p = 0, dono_dos_v = 0, dono_dos_p = 0;
+    // Quais c o jogo mudou desde a última vez que foram para a placa.
+    std::bitset<kAjustesDosVertices> mudou_v;
+    std::bitset<kAjustesDosPontos> mudou_p;
+    void comando_novo() {
+        ligado = {};
+        sujo |= kPipeline | kFundo | kJanela | kCorFixa | kLado | kSujoFluxos | kSujoIndices;
+    }
 
     VkImageView parte_de(const Superficie& s) const {
         if (!s.id) return VK_NULL_HANDLE;
@@ -788,9 +823,7 @@ struct Motor::Interno {
         enviar(false);
         comecar_comandos();
         desenhos_no_envio = 0;
-        ligado = VK_NULL_HANDLE;
-        texturas_ligadas = ajustes_ligados = VK_NULL_HANDLE;
-        sujo |= kFundo | kJanela | kCorFixa | kLado | kSujoFluxos | kSujoIndices;
+        comando_novo();
     }
     bool abrir_etapa() {
         if (aberta) return true;
@@ -933,7 +966,10 @@ struct Motor::Interno {
     uint32_t vs = 0, ps = 0, formato = 0;
     bool com_fixa = false;
 
+    bool servem = false, so_do_jogo = false;  // `so_do_jogo`: os dois shaders vieram dele, e só eles decidem
     bool escolher_shaders() {
+        if (!(sujo & kSujoShaders) && so_do_jogo) return servem;
+        so_do_jogo = false;
         vs = estado.vertices;
         ps = estado.pontos;
         formato = estado.formato ? estado.formato : estado.fvf ? formato_da_fvf(estado.fvf) : 0;
@@ -976,7 +1012,8 @@ struct Motor::Interno {
             if (!vs) com_fixa = true, vs = id;
             if (!ps) ps = id + 1;
         }
-        return coisa(vs)->serve && coisa(ps)->serve;
+        so_do_jogo = !com_fixa && ps == estado.pontos;
+        return servem = coisa(vs)->serve && coisa(ps)->serve;
     }
     std::map<uint32_t, uint32_t> formatos_da_fvf;
     uint32_t formato_da_fvf(uint32_t fvf) {
@@ -1025,13 +1062,23 @@ struct Motor::Interno {
         for (size_t i = 0; i < 3; ++i) k[4][i] = std::min(1.f, estado.material[13 + i] + estado.material[4 + i] * ambiente[i]);
     }
 
+    // Os ajustes que cada shader lê, juntos e na ordem em que o código dele espera.
+    static void juntar(float* para, const float (*de)[4], const std::vector<uint32_t>& quais) {
+        for (const uint32_t c_ : quais) {
+            std::memcpy(para, de[c_], 16);
+            para += 4;
+        }
+    }
+    template <size_t N>
+    static bool mudou_um(const std::bitset<N>& mudou, const Shader& s) {
+        if (mudou.none()) return false;
+        if (s.por_endereco) return true;
+        return std::any_of(s.lidos.begin(), s.lidos.end(), [&](uint32_t r) { return mudou[r]; });
+    }
     void mandar_ajustes() {
         const Shader &sv = coisa(vs)->shader, &sp = coisa(ps)->shader;
-        if (sv.por_endereco || dono_dos_v != 0) {  // os números escritos no próprio shader entram no meio da lista
-            if (dono_dos_v != vs) sujo |= kAjustesV;
-        }
-        if (sv.ajustes > mandados_v || com_fixa) sujo |= kAjustesV;
-        if (sp.ajustes > mandados_p) sujo |= kAjustesP;
+        if (dono_dos_v != vs || com_fixa || mudou_um(mudou_v, sv)) sujo |= kAjustesV;
+        if (dono_dos_p != ps || mudou_um(mudou_p, sp)) sujo |= kAjustesP;
         if (sujo & (kAjustesV | kAjustesP)) {
             // Os dois precisam estar no mesmo pedaço de memória; se ele mudou, os dois vão de novo.
             abrir_espaco(2 * maior_bloco() + 1024);
@@ -1039,38 +1086,45 @@ struct Motor::Interno {
             pedaco_dos_ajustes = pedaco;
         }
         if (sujo & kAjustesV) {
-            const uint32_t n = std::max(com_fixa ? kAjustesDaFixa : 0, sv.ajustes);
-            float* m = reinterpret_cast<float*>(mandar((kNossosDosVertices + n) * 16, static_cast<size_t>(maior_bloco()), inicio_v));
-            std::memcpy(m, estado.cv, (kNossosDosVertices + n) * 16);
+            float* m = reinterpret_cast<float*>(mandar((kNossosDosVertices + sv.lidos.size()) * 16, static_cast<size_t>(maior_bloco()), inicio_v));
+            std::memcpy(m, estado.cv, kNossosDosVertices * 16);
+            m += kNossosDosVertices * 4;
             if (com_fixa) {
                 float k[kAjustesDaFixa][4] = {};
                 ajustes_da_fixa(k);
-                std::memcpy(m + kNossosDosVertices * 4, k, sizeof k);
+                juntar(m, k, sv.lidos);
+            } else if (sv.por_endereco) {  // todos, com os números escritos no próprio shader no meio
+                std::memcpy(m, estado.cv[kNossosDosVertices], sv.lidos.size() * 16);
+                for (const Shader::Fixo& f : sv.fixos) std::memcpy(m + f.qual * 4, f.v.data(), 16);
+            } else {
+                juntar(m, estado.cv + kNossosDosVertices, sv.lidos);
             }
-            if (sv.por_endereco) {
-                for (const Shader::Fixo& f : sv.fixos) std::memcpy(m + (kNossosDosVertices + f.qual) * 4, f.v.data(), 16);
-            }
-            mandados_v = com_fixa ? 0 : n;
-            dono_dos_v = sv.por_endereco || com_fixa ? vs : 0;
+            dono_dos_v = vs;
+            mudou_v.reset();
         }
         if (sujo & kAjustesP) {
-            float* m = reinterpret_cast<float*>(mandar((kNossosDosPontos + sp.ajustes) * 16, static_cast<size_t>(maior_bloco()), inicio_p));
-            estado.cp[0][0] = static_cast<float>(estado.rs[rsAlfaLimite] & 255) / 255;
-            std::memcpy(m, estado.cp, (kNossosDosPontos + sp.ajustes) * 16);
-            mandados_p = sp.ajustes;
+            float* m = reinterpret_cast<float*>(mandar((kNossosDosPontos + sp.lidos.size()) * 16, static_cast<size_t>(maior_bloco()), inicio_p));
+            const float nosso[4] = {static_cast<float>(estado.rs[rsAlfaLimite] & 255) / 255, 0, 0, 0};
+            std::memcpy(m, nosso, 16);
+            juntar(m + kNossosDosPontos * 4, estado.cp + kNossosDosPontos, sp.lidos);
+            dono_dos_p = ps;
+            mudou_p.reset();
         }
-        if ((sujo & (kAjustesV | kAjustesP)) || !ajustes_ligados) {
+        if ((sujo & (kAjustesV | kAjustesP)) || !ligado.ajustes) {
             const uint32_t inicios[] = {inicio_v, inicio_p};
-            ajustes_ligados = pedacos[pedaco_dos_ajustes].ajustes;
-            v.CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, molde, 0, 1, &ajustes_ligados, 2, inicios);
+            ligado.ajustes = pedacos[pedaco_dos_ajustes].ajustes;
+            v.CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, molde, 0, 1, &ligado.ajustes, 2, inicios);
         }
     }
 
-    // As texturas que os dois shaders leem. Verdadeiro se uma delas acabou de ser desenhada nesta etapa.
-    bool juntar_texturas(Texturas& t) {
+    // As texturas que os dois shaders leem, e quais delas são também alvos.
+    uint32_t amostrador_de[kLugares] = {};  // número mais um; 0 é por descobrir
+    std::vector<uint32_t> alvos_lidos;
+    VkDescriptorSet texturas_do_desenho = VK_NULL_HANDLE;
+    void juntar_texturas() {
         const Shader &sv = coisa(vs)->shader, &sp = coisa(ps)->shader;
-        bool escrita = false;
-        t = {};
+        Texturas t = {};
+        alvos_lidos.clear();
         for (uint32_t i = 0; i < kLugares; ++i) {
             const Shader& s = i < 16 ? sp : sv;
             const uint32_t n = i < 16 ? i : i - 16;
@@ -1081,10 +1135,11 @@ struct Motor::Interno {
             const uint32_t id = estado.textura[i], forma = s.formas[n];
             const uint32_t classe = kTextura + forma - 2;  // plana, cubo e volume, na mesma ordem
             const bool existe = id && coisas[id - 1].leitura && g.recursos[id - 1].classe == classe;
-            t[i] = (existe ? id + 3 : forma - 1) << 8 | amostrador(estado.ler[i]);
-            if (existe && coisas[id - 1].alvo && coisas[id - 1].escrito == etapa) escrita = true;
+            if (!amostrador_de[i]) amostrador_de[i] = amostrador(estado.ler[i]) + 1;
+            t[i] = (existe ? id + 3 : forma - 1) << 8 | (amostrador_de[i] - 1);
+            if (existe && coisas[id - 1].alvo) alvos_lidos.push_back(id - 1);
         }
-        return escrita;
+        texturas_do_desenho = texturas(t);
     }
 
     Chave chave(uint32_t d3d_figura, bool com_indices) const {
@@ -1117,59 +1172,75 @@ struct Motor::Interno {
         return k;
     }
 
+    // Só pede o que mudou: a cada pedido o driver trabalha, mesmo quando o valor é o mesmo.
     void ajustar_fundo() {
         const uint32_t* rs = estado.rs;
         const bool tem = parte_de(estado.fundo) != VK_NULL_HANDLE, z = tem && rs[rsZ], estencil = tem && rs[rsEstencil];
-        v.CmdSetDepthTestEnable(c, z);
-        v.CmdSetDepthWriteEnable(c, z && rs[rsZEscreve]);
-        v.CmdSetDepthCompareOp(c, comparacao(rs[rsZCompara]));
-        v.CmdSetStencilTestEnable(c, estencil);
-        const auto lado = [&](VkStencilFaceFlags f, uint32_t de) {
-            v.CmdSetStencilOp(c, f, operacao_do_estencil(rs[de]), operacao_do_estencil(rs[de + 2]), operacao_do_estencil(rs[de + 1]), comparacao(rs[de + 3]));
-        };
-        lado(VK_STENCIL_FACE_FRONT_AND_BACK, rsEstencilFalha);
-        if (rs[rsDoisLados]) lado(VK_STENCIL_FACE_BACK_BIT, rsVerso);
-        v.CmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilLe] & 255);
-        v.CmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilEscreve] & 255);
-        v.CmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilValor] & 255);
+        uint32_t (&antes_)[8] = ligado.fundo;
+        const auto mudou = [&](size_t qual, uint32_t valor) { return antes_[qual] != valor ? antes_[qual] = valor, true : false; };
+        if (mudou(0, z)) v.CmdSetDepthTestEnable(c, z);
+        if (mudou(1, z && rs[rsZEscreve])) v.CmdSetDepthWriteEnable(c, z && rs[rsZEscreve]);
+        if (mudou(2, rs[rsZCompara])) v.CmdSetDepthCompareOp(c, comparacao(rs[rsZCompara]));
+        if (mudou(3, estencil)) v.CmdSetStencilTestEnable(c, estencil);
+        const auto junto = [&](uint32_t de) { return (rs[de] & 15) | (rs[de + 1] & 15) << 4 | (rs[de + 2] & 15) << 8 | (rs[de + 3] & 15) << 12; };
+        const uint32_t frente = junto(rsEstencilFalha), verso = rs[rsDoisLados] ? junto(rsVerso) : frente;
+        if (mudou(4, frente | verso << 16)) {
+            const auto lado = [&](VkStencilFaceFlags f, uint32_t de) {
+                v.CmdSetStencilOp(c, f, operacao_do_estencil(rs[de]), operacao_do_estencil(rs[de + 2]), operacao_do_estencil(rs[de + 1]), comparacao(rs[de + 3]));
+            };
+            lado(VK_STENCIL_FACE_FRONT_AND_BACK, rsEstencilFalha);
+            if (rs[rsDoisLados]) lado(VK_STENCIL_FACE_BACK_BIT, rsVerso);
+        }
+        if (mudou(5, rs[rsEstencilLe] & 255)) v.CmdSetStencilCompareMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilLe] & 255);
+        if (mudou(6, rs[rsEstencilEscreve] & 255)) v.CmdSetStencilWriteMask(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilEscreve] & 255);
+        if (mudou(7, rs[rsEstencilValor] & 255)) v.CmdSetStencilReference(c, VK_STENCIL_FACE_FRONT_AND_BACK, rs[rsEstencilValor] & 255);
     }
     void ajustar_janela() {
-        // O centro do ponto no Direct3D 9 fica no canto do ponto de hoje: por isso o meio ponto. O 1/128 a menos
-        // é o mesmo que o DXVK usa, para um vértice bem na divisa cair do lado certo. O y é ao contrário.
-        constexpr float meio = 0.5f - 1.f / 128;
-        const float altura = static_cast<float>(estado.janela[3]);
+        // O centro do ponto no Direct3D 9 fica no canto do ponto de hoje: por isso o meio ponto, exato. Um pouco
+        // menos já borra a imagem, porque o erro se soma a cada passagem de tela cheia. O y é ao contrário.
+        constexpr float meio = 0.5f;
+        const float altura = static_cast<float>(estado.janela[3]), perto = como_real(estado.janela[4]), longe = como_real(estado.janela[5]);
+        // O Direct3D 9 não deixa a faixa de profundidade fechar: perto de zero, ela tem pelo menos um milésimo.
         VkViewport j = {static_cast<float>(estado.janela[0]) + meio, static_cast<float>(estado.janela[1]) + altura + meio, static_cast<float>(estado.janela[2]), -altura,
-                        std::min(std::max(como_real(estado.janela[4]), 0.f), 1.f), std::min(std::max(como_real(estado.janela[5]), 0.f), 1.f)};
+                        std::min(std::max(perto, 0.f), 1.f), std::min(std::max(std::max(longe, perto + (perto >= 0.5f ? 0.f : 0.001f)), 0.f), 1.f)};
         if (j.width <= 0) j.width = 1;
         const VkRect2D r = onde_pinta();
         v.CmdSetViewport(c, 0, 1, &j);
         v.CmdSetScissor(c, 0, 1, &r);
     }
+    // Só os fluxos que o pipeline lê, e só os que mudaram.
     void ligar_fluxos() {
-        VkBuffer b[kFluxos + 1];
-        VkDeviceSize em[kFluxos + 1] = {}, passo[kFluxos + 1] = {};
         for (uint32_t i = 0; i <= kFluxos; ++i) {
-            b[i] = zeros.b;
-            if (i == kFluxos) break;
-            const Fluxo& f = estado.fluxo[i];
-            const VkBuffer achado = i == 0 && estado.solto ? estado.solto : buffer(f.id);
-            if (!achado) continue;
-            b[i] = achado;
-            em[i] = i == 0 && estado.solto ? estado.solto_em : f.inicio;
-            passo[i] = f.passo;
+            if (!(fluxos_lidos >> i & 1)) continue;
+            VkBuffer b = zeros.b;
+            VkDeviceSize em = 0, passo = 0;
+            if (i < kFluxos) {
+                const Fluxo& f = estado.fluxo[i];
+                const bool e_solto = i == 0 && estado.solto;
+                const Lugar achado = e_solto ? Lugar{estado.solto, estado.solto_em} : buffer(f.id);
+                if (achado.b) b = achado.b, em = achado.em + (e_solto ? 0 : f.inicio), passo = f.passo;
+            }
+            if (ligado.fluxo[i] == b && ligado.em[i] == em && ligado.passo[i] == passo) continue;
+            ligado.fluxo[i] = b, ligado.em[i] = em, ligado.passo[i] = passo;
+            v.CmdBindVertexBuffers2(c, i, 1, &b, &em, nullptr, &passo);
         }
-        v.CmdBindVertexBuffers2(c, 0, kFluxos + 1, b, em, nullptr, passo);
     }
-    VkBuffer buffer(uint32_t id) const {
+    Lugar buffer(uint32_t id) const {
         if (id && id <= coisas.size()) return coisas[id - 1].buffer;
         const auto a = id > kPrimeiraVersao ? versoes.find(id) : versoes.end();
-        return a == versoes.end() ? VkBuffer() : a->second;
+        return a == versoes.end() ? Lugar() : a->second;
     }
     void ligar_indices() {
-        const VkBuffer b = buffer(estado.indices);
-        const uint32_t dono = estado.indices > kPrimeiraVersao ? original.at(estado.indices) : estado.indices;
-        if (b) v.CmdBindIndexBuffer(c, b, 0, coisas[dono - 1].indice);
+        const Lugar l = buffer(estado.indices);
+        if (!l.b) return;
+        const VkIndexType tipo = coisas[(estado.indices > kPrimeiraVersao ? original.at(estado.indices) : estado.indices) - 1].indice;
+        primeiro_indice = static_cast<uint32_t>(l.em / (tipo == VK_INDEX_TYPE_UINT32 ? 4 : 2));
+        if (l.b == ligado.indices && tipo == ligado.tipo_dos_indices) return;
+        v.CmdBindIndexBuffer(c, l.b, 0, tipo);
+        ligado.indices = l.b;
+        ligado.tipo_dos_indices = tipo;
     }
+    uint32_t primeiro_indice = 0;
     std::unordered_map<uint32_t, uint32_t> original;  // de que buffer é cada versão
 
     // Deixa tudo ligado para um desenho. Falso se ele não pode ser feito.
@@ -1183,24 +1254,26 @@ struct Motor::Interno {
             ultimo_vs = vs, ultimo_ps = ps, ultimo_formato = formato, ultimo_com_indices = com_indices, ultima_figura = d3d_figura;
             sujo |= kPipeline;
         }
-        Texturas t = {};
+        if (sujo & kSujoTexturas) juntar_texturas();
         // Também depois de um desenho no alvo: pode ser a primeira leitura do que ele acabou de escrever.
-        if (juntar_texturas(t)) fechar_etapa();
+        if (std::any_of(alvos_lidos.begin(), alvos_lidos.end(), [&](uint32_t i) { return coisas[i].escrito == etapa; })) fechar_etapa();
         if (!abrir_etapa()) return false;
         if (sujo & kPipeline) {
-            const VkPipeline p = pipeline(chave(d3d_figura, com_indices));
-            if (p != ligado) {
-                v.CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+            const Pronto& p = pipeline(chave(d3d_figura, com_indices));
+            if (p.p != ligado.pipeline) {
+                v.CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, p.p);
                 ++numeros.trocas_de_pipeline;
-                ligado = p;
+                ligado.pipeline = p.p;
+                fluxos_lidos = p.fluxos;
+                sujo |= kSujoFluxos;
             }
-            v.CmdSetPrimitiveTopology(c, figura(d3d_figura));
+            if (ligado.figura != d3d_figura) v.CmdSetPrimitiveTopology(c, figura(d3d_figura));
+            ligado.figura = d3d_figura;
         }
-        const VkDescriptorSet s = texturas(t);
-        if (s != texturas_ligadas) {
-            v.CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, molde, 1, 1, &s, 0, nullptr);
+        if (texturas_do_desenho != ligado.texturas) {
+            v.CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, molde, 1, 1, &texturas_do_desenho, 0, nullptr);
             ++numeros.trocas_de_textura;
-            texturas_ligadas = s;
+            ligado.texturas = texturas_do_desenho;
         }
         mandar_ajustes();
         if (sujo & kSujoFluxos) ligar_fluxos();
@@ -1294,25 +1367,32 @@ struct Motor::Interno {
                 case POSICAO(SetTextureStageState): if (u[0] < 8 && u[1] < 33) estado.ts[u[0]][u[1]] = u[2]; break;
                 case POSICAO(SetSamplerState): {
                     const uint32_t l = lugar_da_textura(u[0]);
-                    if (l < kLugares && u[1] < 14) estado.ler[l][u[1]] = u[2];
+                    if (l >= kLugares || u[1] >= 14 || estado.ler[l][u[1]] == u[2]) break;
+                    estado.ler[l][u[1]] = u[2];
+                    amostrador_de[l] = 0;
+                    sujo |= kSujoTexturas;
                     break;
                 }
                 case POSICAO(SetTexture): {
                     const uint32_t l = lugar_da_textura(u[0]);
-                    if (l < kLugares) estado.textura[l] = u[1];
+                    if (l >= kLugares || estado.textura[l] == u[1]) break;
+                    estado.textura[l] = u[1];
+                    sujo |= kSujoTexturas;
                     break;
                 }
-                case POSICAO(SetVertexDeclaration): estado.formato = u[0]; estado.fvf = 0; break;
-                case POSICAO(SetFVF): estado.fvf = u[0]; estado.formato = 0; break;
-                case POSICAO(SetVertexShader): estado.vertices = u[0]; break;
-                case POSICAO(SetPixelShader): estado.pontos = u[0]; break;
+                case POSICAO(SetVertexDeclaration): estado.formato = u[0]; estado.fvf = 0; sujo |= kSujoShaders; break;
+                case POSICAO(SetFVF): estado.fvf = u[0]; estado.formato = 0; sujo |= kSujoShaders; break;
+                case POSICAO(SetVertexShader): estado.vertices = u[0]; sujo |= kSujoShaders; break;
+                case POSICAO(SetPixelShader): estado.pontos = u[0]; sujo |= kSujoShaders; break;
                 case POSICAO(SetVertexShaderConstantF):
-                    if (u[0] < kAjustesDosVertices && u[1] <= kAjustesDosVertices - u[0]) std::memcpy(estado.cv[kNossosDosVertices + u[0]], p + 8, u[1] * 16);
-                    sujo |= kAjustesV;
+                    if (u[0] >= kAjustesDosVertices || u[1] > kAjustesDosVertices - u[0]) break;
+                    std::memcpy(estado.cv[kNossosDosVertices + u[0]], p + 8, u[1] * 16);
+                    for (uint32_t i = 0; i < u[1]; ++i) mudou_v.set(u[0] + i);
                     break;
                 case POSICAO(SetPixelShaderConstantF):
-                    if (u[0] < kAjustesDosPontos && u[1] <= kAjustesDosPontos - u[0]) std::memcpy(estado.cp[kNossosDosPontos + u[0]], p + 8, u[1] * 16);
-                    sujo |= kAjustesP;
+                    if (u[0] >= kAjustesDosPontos || u[1] > kAjustesDosPontos - u[0]) break;
+                    std::memcpy(estado.cp[kNossosDosPontos + u[0]], p + 8, u[1] * 16);
+                    for (uint32_t i = 0; i < u[1]; ++i) mudou_p.set(u[0] + i);
                     break;
                 case POSICAO(SetVertexShaderConstantB):
                     for (uint32_t i = 0; i < u[1] && u[0] + i < 16; ++i) estado.cv[kPlanos + (u[0] + i) / 4][(u[0] + i) % 4] = u[2 + i] ? 1.f : 0.f;
@@ -1325,13 +1405,17 @@ struct Motor::Interno {
                     estado.fluxo[u[0]].passo = u[3];
                     sujo |= kSujoFluxos;
                     break;
-                case POSICAO(SetStreamSourceFreq): if (u[0] < kFluxos) estado.fluxo[u[0]].frequencia = u[1]; sujo |= kPipeline; break;
+                case POSICAO(SetStreamSourceFreq): 
+                    if (u[0] >= kFluxos || estado.fluxo[u[0]].frequencia == u[1]) break;
+                    estado.fluxo[u[0]].frequencia = u[1];
+                    sujo |= kPipeline;
+                    break;
                 case POSICAO(SetIndices): estado.indices = u[0]; sujo |= kSujoIndices; break;
                 case POSICAO(DrawPrimitive):
                     if (aprontar(u[0], false)) v.CmdDraw(c, quantos_indices(u[0], u[2]), 1, u[1], 0);
                     break;
                 case POSICAO(DrawIndexedPrimitive):
-                    if (buffer(estado.indices) && aprontar(u[0], true)) v.CmdDrawIndexed(c, quantos_indices(u[0], u[5]), instancias(), u[4], static_cast<int32_t>(u[1]), 0);
+                    if (buffer(estado.indices).b && aprontar(u[0], true)) v.CmdDrawIndexed(c, quantos_indices(u[0], u[5]), instancias(), primeiro_indice + u[4], static_cast<int32_t>(u[1]), 0);
                     break;
                 case POSICAO(DrawPrimitiveUP):
                     desenho_solto(p + 12, static_cast<size_t>(quantos_indices(u[0], u[1])) * u[2], u[2], [&] {
@@ -1347,6 +1431,7 @@ struct Motor::Interno {
                         v.CmdBindIndexBuffer(c, b, em, u[4] == 102 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
                         v.CmdDrawIndexed(c, quantos_indices(u[0], u[3]), 1, 0, 0, 0);
                         estado.indices = 0;
+                        ligado.indices = VK_NULL_HANDLE;
                         sujo |= kSujoIndices;
                     });
                     break;
@@ -1368,18 +1453,21 @@ struct Motor::Interno {
         barreira();
     }
 
-    void repetir(Tempo& t, uint32_t ate) {
+    void recomecar() {
         numeros = {};
         pedaco = 0;
         no_pedaco = 0;
         etapa = 1;
         aberta = false;
-        ligado = VK_NULL_HANDLE;
-        texturas_ligadas = ajustes_ligados = VK_NULL_HANDLE;
         ultimo_vs = ultimo_ps = ultimo_formato = ultima_figura = 0;
-        mandados_v = mandados_p = dono_dos_v = 0;
+        dono_dos_v = dono_dos_p = 0;
+        std::fill(std::begin(amostrador_de), std::end(amostrador_de), 0u);
         desenhos_no_envio = 0;
         estado_de_fabrica();
+        comando_novo();
+    }
+    void repetir(Tempo& t, uint32_t ate) {
+        recomecar();
         comecar_comandos();
         repor();
         executar(g.ajustes, 0);
@@ -1388,6 +1476,7 @@ struct Motor::Interno {
 
         const double comecou = agora_ms();
         comecar_comandos();
+        comando_novo();
         if (relogio) {
             v.CmdResetQueryPool(c, relogio, 0, 2);
             v.CmdWriteTimestamp2(c, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, relogio, 0);
@@ -1405,6 +1494,29 @@ struct Motor::Interno {
             t.placa_ms = static_cast<double>(r[1] - r[0]) * static_cast<double>(v.dados.limits.timestampPeriod) / 1e6;
         }
         numeros.pipelines = static_cast<uint32_t>(pipelines.size());
+    }
+
+    // Depois de um repetir(): os pipelines e os conjuntos de texturas já existem, como num jogo rodando.
+    void ensaiar(double& ms) {
+        const Numeros antes_dele = numeros;
+        struct Volta {
+            Placa& v;
+            ~Volta() { v.fingir(false); }
+        } volta_ao_normal{v};
+        v.fingir(true);
+        recomecar();
+        comecar_comandos();
+        executar(g.ajustes, 0);
+        proximo = 0;
+        const double comecou = agora_ms();
+        comecar_comandos();
+        comando_novo();
+        executar(g.quadro, 0);
+        fechar_etapa();
+        enviar(true);
+        ms = agora_ms() - comecou;
+        proximo = 0;
+        numeros = antes_dele;
     }
 
     ImagemGravada imagem(bool do_alvo_atual) {
@@ -1445,7 +1557,7 @@ struct Motor::Interno {
     ~Interno() {
         if (!v.d) return;
         v.DeviceWaitIdle(v.d);
-        for (const auto& p : pipelines) v.DestroyPipeline(v.d, p.second, nullptr);
+        for (const auto& p : pipelines) v.DestroyPipeline(v.d, p.second.p, nullptr);
         for (const auto& m : modulos) v.DestroyShaderModule(v.d, m.second, nullptr);
         for (VkDescriptorPool p : panelas) v.DestroyDescriptorPool(v.d, p, nullptr);
         for (VkSampler s : amostradores) v.DestroySampler(v.d, s, nullptr);
@@ -1502,6 +1614,12 @@ std::string Motor::carregar(std::FILE* f) {
 std::string Motor::repetir(Tempo& t, uint32_t ate) {
     return cuidar([&] {
         i_->repetir(t, ate);
+        return std::string();
+    });
+}
+std::string Motor::ensaiar(double& ms) {
+    return cuidar([&] {
+        i_->ensaiar(ms);
         return std::string();
     });
 }

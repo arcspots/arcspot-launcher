@@ -371,6 +371,7 @@ namespace Arcspot
             var linhas = File.ReadAllLines(arquivo, Encoding.UTF8);
             if (linhas.Length > 0 && linhas[0].StartsWith("ERRO: ")) return "Não deu para repetir: " + linhas[0].Substring(6) + ".";
             if (linhas.Length < 2 || !linhas[0].StartsWith("IMAGEM: ") || !linhas[1].StartsWith("QUADRO: ")) return null;
+            if (linhas.Length > 2 && linhas[2].StartsWith("INCOMPLETO: ")) return "A repetição não chegou ao fim: " + linhas[2].Substring(12) + ". O que deu para medir está em quadro.txt.";
             return "Imagem " + linhas[0].Substring(8).ToLowerInvariant() + ", " + linhas[1].Substring(8) + ". Detalhes em quadro.txt.";
         }
 

@@ -132,8 +132,10 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
     };
     std::string t = "IMAGEM: " + veredito(r.com_o_jogo) + "\r\n";
     t += linha("QUADRO: %.2f ms no processador", r.inteiro.cpu_ms);
+    if (!r.parou.empty()) t += "INCOMPLETO: parou em " + r.parou + "\r\n";
     t += "\r\nARCSPOT " + texto("versao") + ", quadro gravado no jogo em " + texto("api") + ", " + texto("resolucao") + ", " + texto("mods") + "\r\n";
     t += "Repetido em " + r.placa + ", com " + r.dll + "\r\n";
+    if (!r.quando.empty()) t += "Repetido por " + r.quando + "\r\n";
     if (!r.nota.empty()) t += r.nota + "\r\n";
 
     t += "\r\nA imagem\r\n";
@@ -181,6 +183,7 @@ std::string relatorio(const Gravacao& g, const Resultado& r) {
             t += "                                       processador     placa     total\r\n";
             t += tempo("pelo Direct3D 9", r.motor.d3d9);
             t += tempo("pelo motor proprio", r.motor.motor);
+            t += linha("  Do processador do motor, %.2f ms sao a conta dele, sem o driver. Mandou %.1f MB para a placa.", r.motor.conta_ms, r.motor.enviados_mb);
             t += "  Medidos alternados. No motor, o processador inclui todo o trabalho. No Direct3D 9 pelo DXVK, uma\r\n";
             t += "  parte vai para outra thread e nao aparece aqui: por isso, compare tambem o total.\r\n";
             t += linha("  %u desenhos, %u etapas, %u pipelines", r.motor.desenhos, r.motor.etapas, r.motor.pipelines);

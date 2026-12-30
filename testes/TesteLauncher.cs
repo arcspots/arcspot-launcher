@@ -200,6 +200,8 @@ static class TesteLauncher
             Exige(j.ResumoDoQuadro() == null && j.QuadroGravado.EndsWith("quadro.arcq"), "sem arquivo");
             Por(g + "/arcspot/quadro.txt", "IMAGEM: IDENTICA\r\nQUADRO: 5.21 ms no processador\r\n\r\nresto");
             Exige(j.ResumoDoQuadro() == "Imagem identica, 5.21 ms no processador. Detalhes em quadro.txt.", "resumo");
+            Por(g + "/arcspot/quadro.txt", "IMAGEM: IDENTICA\r\nQUADRO: 5.21 ms no processador\r\nINCOMPLETO: parou em medir as etapas\r\n\r\nresto");
+            Exige(j.ResumoDoQuadro() == "A repetição não chegou ao fim: parou em medir as etapas. O que deu para medir está em quadro.txt.", "incompleto");
             Por(g + "/arcspot/quadro.txt", "ERRO: a gravacao esta incompleta\r\n");
             Exige(j.ResumoDoQuadro() == "Não deu para repetir: a gravacao esta incompleta.", "erro");
             Por(g + "/arcspot/quadro.txt", "outra coisa");
