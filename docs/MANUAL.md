@@ -188,6 +188,21 @@ A imagem não deveria mudar. Se alguma sombra sumir ou piscar, desligue e conte 
 
 Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e aperte **F9** de novo. Os avisos são como os do reflexo: **PULANDO 19.8 MS, SEM PULAR 20.6**, **MESMO FPS, MAS 0.8 MS DE FOLGA** ou **SOMBRAS: SEM DIFERENCA CLARA**. Com o PULAR REFLEXO também ligado, a medição compara só as sombras. No `medicoes.csv` ela sai com "+ Sombras alternadas".
 
+## Motor próprio (experimental)
+
+A partir da 1.8.0, o launcher tem a opção **Motor próprio (experimental)**. Com ela, quem desenha o jogo é o motor deste projeto, direto no Vulkan, no lugar do DXVK. Vem desligada. **Ainda não foi testada dentro do GTA IV**, então pode dar errado na primeira vez.
+
+1. Feche o jogo, marque a opção no launcher e clique em **JOGAR**.
+2. Vá até um lugar movimentado, fique sem mexer a câmera e grave uma medição com o **F9**.
+3. Feche o jogo, desmarque a opção e repita no mesmo lugar.
+
+Mande `camada.log`, `motor.log`, `medicoes.csv` e `processador.txt`, que ficam na pasta `arcspot`. Se algo aparecer errado na tela, um print ajuda.
+
+- **Voltar ao normal:** desmarque a opção. Se o launcher não abrir, apague `arcspot_motor.dll` da pasta `arcspot`.
+- **Se o motor não abrir,** o jogo segue pelo caminho de sempre, e o `motor.log` diz o motivo.
+- **Se o jogo fechar cedo,** antes de 600 quadros, a opção se desliga sozinha na próxima vez.
+- **O que ainda falta:** antisserrilhado (MSAA). E um material que aparece pela primeira vez pode dar uma travadinha.
+
 ## Ler o painel
 
 - **FPS (número grande):** quadros por segundo no último segundo, para reagir rápido.
@@ -229,6 +244,7 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 | `quadro.txt`, `quadro_*.png` | O resultado de repetir esse quadro |
 | `quadro_analise.html` | O que o quadro tem dentro, pelo **Analisar quadro** |
 | `camada.log` | O que aconteceu na última vez que o jogo abriu |
+| `motor.log` | O que o motor próprio disse na última vez que ele abriu |
 
 ## Se algo der errado
 

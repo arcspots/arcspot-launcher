@@ -16,13 +16,13 @@ In the game, on Vulkan with a GTX 1050 at 1920x1080: version 1.0.0 on the left, 
 
 ## Where the project is
 
-Current version: **1.7.0**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
+Current version: **1.8.0**. Every change is listed in [MUDANCAS.md](MUDANCAS.md) (Portuguese).
 
 | Milestone | State | What it gives |
 |---|---|---|
 | **1.0** Record and replay a frame | Done, confirmed in the game | A frame that can be redrawn and timed without the game, with a pixel-by-pixel check |
 | **2.0** Less work per frame | Measured, mostly decided | Which draws can be skipped, and what that is worth in milliseconds |
-| **3.0** Own Vulkan renderer | **In progress, step 2 of 3 built** | Draws captured frames with no Direct3D in the path |
+| **3.0** Own Vulkan renderer | **In progress, step 3 of 3 built, waiting for its first run in the game** | The game drawn with no DXVK in the path |
 | **4.0** New graphics | Planned | Better shadows and temporal upscaling, on top of 3.0 |
 
 What has been confirmed, and where:
@@ -31,7 +31,8 @@ What has been confirmed, and where:
 |---|---|
 | Overlay, effects, X-ray and timeline | Used in the game |
 | Frame capture and replay | A street frame (6,706 draws, 41,112 calls) replayed outside the game on the same GTX 1050 matches in 100% of its pixels, over 268 timed replays |
-| Own Vulkan renderer | Runs on the game's GTX 1050, where a street frame matches the Direct3D 9 replay to within 2/255 in 99.98% of its points. On a software GPU, five captured frames match DXVK on that same GPU to within 4/255 in every pixel |
+| Own Vulkan renderer, captured frames | On the game's GTX 1050, a street frame matches the Direct3D 9 replay to within 2/255 in 99.98% of its points and takes 12% less time with four cores. On a software GPU, five captured frames match DXVK on that same GPU to within 4/255 in every pixel |
+| Own Vulkan renderer, live | Two test games get the same answers as from DXVK, and images equal up to rounding. **Not yet run inside GTA IV** |
 | Bottleneck diagnosis | Confirmed on a street recording: names the CPU as the limit, busy for all 17.0 ms of the median frame |
 | Skipping the water reflection | Same image in two captured frames. In the game, at 42 FPS and limited by the GPU, it cut 0.42 ms of a 23.9 ms frame |
 | Skipping shadow draws that paint nothing | Same image in three captured frames, up to rounding. In the game, at 33 FPS and limited by the CPU: no gain, so it stays off by default |
@@ -57,8 +58,8 @@ flowchart LR
 | Step | State |
 |---|---|
 | 1. Draw a captured frame straight on Vulkan | Done in 1.6.0, corrected and timed in 1.6.1 |
-| 2. Record commands on several threads | Built in 1.7.0. Next: time it on the game's PC |
-| 3. Run live inside the game, as an option, with today's path as the fallback | Later |
+| 2. Record commands on several threads | Done in 1.7.0. On the GTX 1050 it is the first version faster than DXVK |
+| 3. Run live inside the game, as an option, with today's path as the fallback | Built in 1.8.0, off by default. Next: the first run in the game |
 
 What step 1 already does:
 
@@ -80,6 +81,9 @@ What step 1 already does:
 
 | Captured frame, version | | CPU | GPU | Total |
 |---|---|---|---|---|
+| Street, 1.7.0 | Direct3D 9 through DXVK | 4.6 ms | 20.9 ms | 21.5 ms |
+| (10,353 draws, 99 runs) | Own renderer, one core | 7.7 ms | 21.3 ms | 21.9 ms |
+| | **Own renderer, four cores** | **3.0 ms** | **18.5 ms** | **18.8 ms** |
 | Street by day, 1.6.1 | Direct3D 9 through DXVK | 3.8 ms | 17.3 ms | 17.9 ms |
 | (7,745 draws) | Own renderer | 6.7 ms | 17.8 ms | 19.0 ms |
 | Heavy street, 1.6.0 | Direct3D 9 through DXVK | 4.4 ms | 24.5 ms | 25.0 ms |
@@ -87,13 +91,20 @@ What step 1 already does:
 | Apartment, 1.6.0 | Direct3D 9 through DXVK | 0.4 ms | 11.8 ms | 12.5 ms |
 | | Own renderer | 1.2 ms | 11.5 ms | 12.6 ms |
 
-So on one core it is still slower than DXVK in heavy frames. DXVK's CPU number leaves out its second thread, so the total is the fair comparison. What the 1.6.0 results led to:
+With four cores it takes 12% less time than DXVK on that street; on one core it is still a little slower. DXVK's CPU number leaves out its second thread, so the total is the fair comparison. These are frames replayed without the game, so they don't turn into FPS. What the earlier results led to:
 
 - **Less work per draw.** It sent about 2 KB of shader constants per draw, mostly unused. Now each shader gets only the ones it reads: 5.2 MB per heavy frame instead of 19.9 MB. State that did not change is no longer sent again.
 - **A 1/128 pixel shift.** The image differed from the game's along edges (96.7% of the apartment's points within 2/255). Every full-screen pass was shifted by 1/128 of a pixel, and the error added up from pass to pass.
-- **Several cores (1.7.0).** One thread walks the calls and only keeps track of state. Every 600 draws or so it hands a slice to another thread, which records it with its own command buffer and memory. The slices go to the GPU in order. In all six captured frames the image is the same as with one core, give or take rounding, and the validation layer is silent. On a 4-core test machine, with the driver left out, the work for the heavy street drops from about 1.9 ms to 1.0 ms. The gain on the game's PC is not measured yet.
+- **Several cores (1.7.0).** One thread walks the calls and only keeps track of state. Every 600 draws or so it hands a slice to another thread, which records it with its own command buffer and memory. The slices go to the GPU in order. In all six captured frames the image is the same as with one core, give or take rounding, and the validation layer is silent. On a 4-core test machine, with the driver left out, the work for the heavy street drops from about 1.9 ms to 1.0 ms.
 
-**How much it could give in the game.** A timeline at 30 FPS with 15,911 draws per frame (GTX 1050, scene not recorded) shows the drawing thread busy for all 31.5 ms. At most 13.9 ms of that is spent inside Direct3D and DXVK, measuring cost included; that is the part this renderer can shrink. About 16 ms is the game's own work between calls, which it can't touch. The GPU needs about 25.5 ms there, so even a renderer that cost nothing would stop near 39 FPS. That is a ceiling, not a forecast.
+**Live, inside the game (1.8.0).** `arcspot_motor.dll` is the renderer dressed as a complete Direct3D 9: device, textures, buffers, state blocks, queries and `Reset`. The game's thread only writes down what was asked; other threads record it and hand it to the GPU in order.
+
+- **It is an option, off by default,** and today's path stays ready behind it. If the renderer can't open, or can't create the device, the game carries on through DXVK. If it stops halfway, a message explains why, the game closes and the option turns itself off. If the game closes before 600 frames, the next start goes back to the usual path.
+- **Checked without the game.** The six captured frames come out the same through the DLL as through the offline renderer. A test game that rewrites buffers mid-frame, reads targets back, loads textures from another thread, counts pixels and resets the device gets the same answers as from DXVK.
+- **Lighter for the drawing thread.** On the test machine, replaying the heavy street's 9,505 draws keeps that thread busy for 1.8 ms, against 3.9 ms through DXVK. Whether that becomes FPS in GTA IV is what the first run will say.
+- **Known gaps.** No multisampling yet, and a material seen for the first time can delay a frame while its pipeline is built.
+
+**How much it could give in the game.** A timeline at 30 FPS with 15,911 draws per frame (GTX 1050, scene not recorded) shows the drawing thread busy for all 31.5 ms. At most 13.9 ms of that is spent inside Direct3D and DXVK, measuring cost included; that is the part this renderer can shrink. About 16 ms is the game's own work between calls, which it can't touch. The GPU needs about 25.5 ms there, so even a renderer that cost nothing would stop near 39 FPS. A second timeline, at 43.5 FPS with 10,567 draws, has 22.4 ms on the drawing thread, at most 9.4 ms of it inside Direct3D and DXVK, and a ceiling near 52 FPS. These are ceilings, not forecasts.
 
 ## What it does
 
@@ -125,6 +136,7 @@ flowchart LR
     G["GTAIV.exe"] -- Direct3D 9 calls --> A["z_arcspot.asi<br/>C++, 32-bit"]
     A --> F["FusionFix d3d9.dll"]
     F --> D["Direct3D 9 or Vulkan"]
+    A -. "option, off by default" .-> M["arcspot_motor.dll<br/>own renderer"]
     A -- "benchmark CSV" --> L
     A -- "quadro.arcq" --> R["ArcspotRepetir.exe<br/>replay, compare, time"]
     R --> D3["Direct3D 9 replay"]

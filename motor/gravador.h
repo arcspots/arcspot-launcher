@@ -253,6 +253,14 @@ struct Gravador {
 
     bool aberta = false;          // entre CmdBeginRendering e CmdEndRendering
     uint32_t etapa = 0;           // cresce a cada barreira
+    // O jogo às vezes lê, num shader, a mesma profundidade que está testando. Aí a etapa abre avisando que não grava
+    // nela. Sem o aviso, o fim da etapa conta como uma gravação, que o Vulkan não deixa misturar com a leitura.
+    bool fundo_so_lido = false;
+    void preparar_fundo(bool le, bool grava) {
+        if (grava ? !fundo_so_lido : fundo_so_lido || !le) return;
+        fechar_etapa();
+        fundo_so_lido = !grava;
+    }
     std::vector<uint32_t> escrito;  // de cada recurso, em que etapa este gravador desenhou nele por último
     uint32_t desenhos_no_envio = 0;
     VkExtent2D area = {};
@@ -310,7 +318,7 @@ struct Gravador {
     }
     bool abrir_etapa() {
         if (aberta) return true;
-        VkRenderingAttachmentInfo cores[4] = {}, fundo = {};
+        VkRenderingAttachmentInfo cores[4] = {}, fundo = {}, estencil = {};
         area = {UINT32_MAX, UINT32_MAX};
         const auto por = [&](const Superficie& s, VkRenderingAttachmentInfo& a) {
             a.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -324,6 +332,8 @@ struct Gravador {
         };
         for (int i = 0; i < 4; ++i) por(estado.alvo[i], cores[i]);
         por(estado.fundo, fundo);
+        estencil = fundo;  // os shaders só leem a profundidade: o estêncil pode ser gravado ao mesmo tempo
+        if (fundo_so_lido) fundo.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
         if (area.width == UINT32_MAX) return false;
         VkRenderingInfo ri = {};
         ri.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -333,7 +343,7 @@ struct Gravador {
         ri.pColorAttachments = cores;
         if (fundo.imageView) {
             ri.pDepthAttachment = &fundo;
-            if (comum.coisas[estado.fundo.id - 1].formato.f != VK_FORMAT_D16_UNORM) ri.pStencilAttachment = &fundo;
+            if (comum.coisas[estado.fundo.id - 1].formato.f != VK_FORMAT_D16_UNORM) ri.pStencilAttachment = &estencil;
         }
         v.CmdBeginRendering(c, &ri);
         aberta = true;
@@ -360,6 +370,7 @@ struct Gravador {
     }
 
     void limpar(const uint32_t* u, const uint8_t* p) {  // quantos, o quê, cor, profundidade, estêncil, retângulos
+        if (u[1] & 2) preparar_fundo(false, true);
         if (!abrir_etapa()) return;
         VkClearAttachment a[5] = {};
         uint32_t n = 0;
@@ -378,7 +389,7 @@ struct Gravador {
             a[n].aspectMask = (u[1] & 6) & comum.aspecto_de(o);  // D3DCLEAR e VkImageAspect usam os mesmos dois bits
             a[n].clearValue.depthStencil = {std::min(std::max(como_real(u[3]), 0.f), 1.f), u[4] & 255};
             if (a[n].aspectMask) ++n;
-            escrito[estado.fundo.id - 1] = etapa;
+            if (u[1] & 2) escrito[estado.fundo.id - 1] = etapa;
         }
         const VkRect2D limite = onde_pinta();
         std::vector<VkClearRect> onde;
@@ -699,6 +710,9 @@ struct Gravador {
         if (sujo & kSujoTexturas) juntar_texturas();
         // Também depois de um desenho no alvo: pode ser a primeira leitura do que ele acabou de escrever.
         if (std::any_of(alvos_lidos.begin(), alvos_lidos.end(), [&](uint32_t i) { return escrito[i] == etapa; })) fechar_etapa();
+        const uint32_t fundo = estado.fundo.id;
+        const bool grava_fundo = fundo && estado.rs[rsZ] && estado.rs[rsZEscreve];
+        preparar_fundo(fundo && std::find(alvos_lidos.begin(), alvos_lidos.end(), fundo - 1) != alvos_lidos.end(), grava_fundo);
         if (!abrir_etapa()) return false;
         if (sujo & kPipeline) {
             const Comum::Pronto& p = pipeline(chave(d3d_figura, com_indices));
@@ -729,7 +743,7 @@ struct Gravador {
         for (uint32_t i = 0; i < 4; ++i) {
             if (estado.alvo[i].id) escrito[estado.alvo[i].id - 1] = etapa;
         }
-        if (estado.fundo.id && ((estado.rs[rsZ] && estado.rs[rsZEscreve]) || estado.rs[rsEstencil])) escrito[estado.fundo.id - 1] = etapa;
+        if (grava_fundo) escrito[fundo - 1] = etapa;
         ++numeros.desenhos;
         ++desenhos_no_envio;
         return true;

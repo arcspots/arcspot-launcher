@@ -104,7 +104,13 @@ Outra medição, 39 minutos depois, provavelmente em outra cena (1.6.0, com efei
 
 A linha do tempo de 29/12/2026, 22:42 (1.6.1, 30 FPS, 15.911 desenhos por quadro) dá o teto do ganho. A thread que desenha trabalha 31,5 ms por quadro. No máximo 13,9 ms são dentro do Direct3D e do DXVK, já com o custo de medir, e é isso que o motor pode diminuir. Uns 16 ms são do próprio jogo, entre um pedido e outro. A placa precisa de uns 25,5 ms, então nem um motor de custo zero passaria de uns 39 FPS ali.
 
-O passo 4 entrou na 1.7.0. Uma thread anda pelos pedidos só para saber o estado e, a cada 600 desenhos mais ou menos, entrega uma fatia para outra gravar, com comandos e memória só dela. É o desenho que serve dentro do jogo: a thread do jogo só anota, e as outras gravam. Falta medir na GTX 1050.
+O passo 4 entrou na 1.7.0. Uma thread anda pelos pedidos só para saber o estado e, a cada 600 desenhos mais ou menos, entrega uma fatia para outra gravar, com comandos e memória só dela. É o desenho que serve dentro do jogo: a thread do jogo só anota, e as outras gravam. Na GTX 1050, numa rua com 10.353 desenhos (99 repetições), o total ficou em 18,8 ms com quatro núcleos, contra 21,9 com um e 21,5 do Direct3D 9 pelo DXVK: 12% a menos. Em 99,98% dos pontos a imagem fica a até 2 em 255.
+
+O passo 5 entrou na 1.8.0, desligado de fábrica. O motor virou uma DLL que faz o papel do Direct3D 9, em vez de um atalho por dentro da camada. Assim a mesma peça roda no jogo, nos jogos de teste e no Repetir quadro, e a resposta certa é sempre a do DXVK. Os seis quadros gravados saem iguais por ela, e um jogo de teste que mexe em tudo no meio do quadro recebe as mesmas respostas. Aqui, na thread que desenha, os 9.505 desenhos do quadro pesado custam 1,8 ms pela DLL e 3,9 pelo DXVK.
+
+Outra linha do tempo, de 30/12/2026 às 05:09 (1.7.0, 43,5 FPS, 10.567 desenhos por quadro), dá 22,4 ms na thread que desenha, no máximo 9,4 deles dentro do Direct3D e do DXVK, e uns 19 ms de placa. O teto ali é de uns 52 FPS.
+
+Falta abrir no GTA IV, corrigir o que o `motor.log` acusar e medir com o F9 no mesmo lugar, com e sem o motor. Também faltam o antisserrilhado (MSAA) e preparar os pipelines antes de precisar deles: hoje, um material novo pode atrasar um quadro.
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 

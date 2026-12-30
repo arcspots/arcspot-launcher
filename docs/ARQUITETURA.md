@@ -67,6 +67,13 @@ A pasta `motor` desenha o mesmo `quadro.arcq` direto no Vulkan. Roda dentro do `
 | `gravador.h` | O que é de um núcleo só: o estado do Direct3D 9, os comandos e a memória de envio |
 | `equipe.h` | As threads que gravam as fatias |
 | `motor.h/.cpp` | Carregar o quadro, repartir em fatias, mandar para a placa na ordem e medir |
+| `vivo.h` | O motor com o jogo rodando: anotar os pedidos, repartir as fatias, reaproveitar memória e entregar em ordem |
+| `tela.h` | A janela: as imagens que o Vulkan mostra e o vsync |
+| `direct3d/` | A `arcspot_motor.dll`: o motor com as funções do Direct3D 9 por fora |
+
+Dentro do jogo, quem abre a DLL é `camada/motor_proprio.cpp`, e só com `[motor] ligado=1` no `arcspot.ini`. A thread do jogo só anota. As fatias são gravadas por outras threads, e uma última manda para a placa na ordem e mostra o quadro. Dois quadros, no máximo, esperam na fila.
+
+Antes, a camada abre por um instante um dispositivo escondido no Direct3D de sempre. O FusionFix deixa uma marca ao abrir e só a apaga quando o DXVK mostra quadros; sem isso, ele acharia que o jogo caiu e voltaria para o DirectX 9.
 
 As funções do Vulkan são buscadas no driver em tempo de execução: compilar não pede o SDK, e um PC sem Vulkan recebe um aviso.
 

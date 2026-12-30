@@ -1,5 +1,12 @@
 # Mudanças
 
+## 1.8.0
+
+- **O motor próprio pode entrar no jogo.** A nova `arcspot_motor.dll` faz o papel do Direct3D 9 e desenha direto no Vulkan, sem o DXVK. A opção **Motor próprio (experimental)** fica no launcher e vem desligada. Ainda não foi testada dentro do GTA IV.
+- O caminho de sempre fica de reserva. Se o motor não abrir, o jogo segue pelo DXVK. Se ele parar no meio, um aviso explica, o jogo fecha e a opção se desliga. Se o jogo fechar antes de 600 quadros com o motor, a próxima vez já abre do jeito de sempre.
+- O motivo de qualquer falha, e o que o motor ainda não sabe fazer, ficam em `arcspot\motor.log`.
+- Medido na GTX 1050 com a 1.7.0, numa rua com 10.353 desenhos: 18,8 ms pelo motor com quatro núcleos e 21,5 pelo Direct3D 9 com o DXVK. É a primeira vez que o motor sai na frente. É um quadro repetido fora do jogo, então não vira FPS direto.
+
 ## 1.7.0
 
 - O motor próprio reparte o quadro entre vários núcleos: uma thread anda pelos pedidos e anota o estado, e as outras gravam os comandos em fatias de uns 600 desenhos. Nos seis quadros gravados, a imagem sai igual à de um núcleo só. Quadros com menos de 1.800 desenhos continuam num núcleo, porque repartir custaria mais do que rende.
