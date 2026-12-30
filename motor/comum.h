@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 
 #include "fixa.h"
 #include "formatos.h"
+#include "livro.h"
 #include "motor.h"
 #include "placa.h"
 #include "tradutor.h"
@@ -146,7 +148,7 @@ private:
 
 struct Comum {
     Placa v;
-    std::vector<std::string> problemas;
+    std::vector<std::string> problemas, recados;  // o segundo é só para contar o que houve
 
     struct Lugar {  // um pedaço de um buffer grande
         VkBuffer b = VK_NULL_HANDLE;
@@ -168,6 +170,7 @@ struct Comum {
         // Shaders e formatos de vértice
         Shader shader;
         std::vector<Elemento> elementos;
+        uint64_t marca = 0;               // do conteúdo deles: a mesma toda vez que o jogo abre
         bool serve = false;
         uint64_t na_carga = 0;            // ao vivo: em que fatia foi aberta para receber cópias
     };
@@ -287,6 +290,7 @@ struct Comum {
         std::vector<uint32_t> codigo(n / 4);
         if (!codigo.empty()) std::memcpy(codigo.data(), p, codigo.size() * 4);
         const std::string erro = examinar(codigo.data(), codigo.size(), o.shader);
+        o.marca = marca_de(codigo.data(), codigo.size());
         o.serve = erro.empty() && o.shader.dos_pontos == (o.r.classe == kShaderP);
         if (!o.serve) problema("um shader usa algo que o motor nao conhece: " + erro);
     }
@@ -294,7 +298,12 @@ struct Comum {
         o.elementos.resize(n / sizeof(Elemento));
         if (n >= sizeof(Elemento)) std::memcpy(o.elementos.data(), p, o.elementos.size() * sizeof(Elemento));
         while (!o.elementos.empty() && o.elementos.back().fluxo >= kFluxos) o.elementos.pop_back();  // o marcador do fim
+        o.marca = marca_dos(o.elementos);
         o.serve = true;
+    }
+    static uint64_t marca_dos(const std::vector<Elemento>& e) {
+        const Palavras p = palavras_de(e);
+        return marca_de(p.data(), p.size());
     }
     void soltar_vistas(Coisa& o) {
         v.DestroyImageView(v.d, o.leitura, nullptr);
@@ -306,8 +315,8 @@ struct Comum {
     void soltar_tudo() {
         v.DestroyQueryPool(v.d, pontos, nullptr);
         v.DestroyQueryPool(v.d, horas, nullptr);
-        for (const auto& p : pipelines) v.DestroyPipeline(v.d, p.second.p, nullptr);
-        for (const auto& m : modulos) v.DestroyShaderModule(v.d, m.second, nullptr);
+        for (const auto& f : feitos) v.DestroyPipeline(v.d, f.second.p.p, nullptr);
+        modulos.clear();
         for (VkDescriptorPool p : panelas) v.DestroyDescriptorPool(v.d, p, nullptr);
         for (VkSampler s : amostradores) v.DestroySampler(v.d, s, nullptr);
         for (size_t i = 0; i < coisas.size(); ++i) soltar_vistas(coisas[i]);
@@ -496,23 +505,50 @@ struct Comum {
 
     // ------------------------------------------------------------ pipelines
 
-    std::map<std::array<uint32_t, 4>, VkShaderModule> modulos;
+    struct Modulo {
+        const Placa& v;
+        VkShaderModule m = VK_NULL_HANDLE;
+        explicit Modulo(const Placa& p) : v(p) {}
+        Modulo(const Modulo&) = delete;
+        Modulo& operator=(const Modulo&) = delete;
+        ~Modulo() { v.DestroyShaderModule(v.d, m, nullptr); }
+    };
+    std::map<std::array<uint32_t, 5>, std::shared_ptr<Modulo>> modulos;  // o código já traduzido
+    std::mutex tranca_dos_modulos;
     struct Pronto {
         VkPipeline p = VK_NULL_HANDLE;
         uint32_t fluxos = 0;  // um bit por fluxo de vértice que ele lê
     };
-    std::unordered_map<Chave, Pronto, Embaralhar> pipelines;
-    std::mutex tranca_dos_novos;  // e dos módulos
+    std::unordered_map<Chave, Pronto, Embaralhar> pipelines;  // pelos números de agora
 
-    VkShaderModule modulo(uint32_t id, const Jeito& j) {
-        VkShaderModule& m = modulos[{id, j.le, j.planos, j.teste_de_alfa | j.bits_do_alfa << 8 | j.cores << 16}];
+    // A mesma chave, com a marca do conteúdo no lugar dos números: vale também na próxima vez que o jogo abrir.
+    struct Firme {
+        uint32_t marcas[6];
+        Chave k;  // com os três números em zero
+        bool operator==(const Firme& o) const { return std::memcmp(this, &o, sizeof o) == 0; }
+    };
+    enum Fase : uint32_t { kPorFazer, kFazendo, kFeito };
+    struct Feito {
+        Pronto p;
+        Fase fase = kPorFazer;
+    };
+    std::unordered_map<Firme, Feito, Embaralhar> feitos;
+    std::mutex tranca_dos_feitos;  // e do livro
+    std::condition_variable mais_um_feito;
+    Livro livro;
+    std::atomic<uint32_t> novos{0}, us_dos_novos{0};  // preparados na hora, com um desenho esperando
+
+    std::shared_ptr<Modulo> modulo(const Shader& s, uint32_t marca_a, uint32_t marca_b, const Jeito& j) {
+        const std::lock_guard<std::mutex> um_por_vez(tranca_dos_modulos);
+        std::shared_ptr<Modulo>& m = modulos[{marca_a, marca_b, j.le, j.planos, j.teste_de_alfa | j.bits_do_alfa << 8 | j.cores << 16}];
         if (m) return m;
         std::vector<uint32_t> spirv;
-        const std::string erro = traduzir(coisa(id)->shader, j, spirv);
+        const std::string erro = traduzir(s, j, spirv);
         if (!erro.empty()) throw std::runtime_error("um shader usa algo que o motor nao conhece: " + erro);
         const VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, spirv.size() * 4, spirv.data()};
-        Placa::exigir(v.CreateShaderModule(v.d, &mi, nullptr, &m), "vkCreateShaderModule");
-        return m;
+        auto novo = std::make_shared<Modulo>(v);
+        Placa::exigir(v.CreateShaderModule(v.d, &mi, nullptr, &novo->m), "vkCreateShaderModule");
+        return m = std::move(novo);
     }
 
     const Pronto& pipeline(const Chave& k) {
@@ -521,15 +557,66 @@ struct Comum {
             const auto feito = pipelines.find(k);
             if (feito != pipelines.end()) return feito->second;
         }
-        // Preparar um leva tempo. Enquanto isso, só quem também precisa de um novo espera.
-        const std::lock_guard<std::mutex> um_novo_por_vez(tranca_dos_novos);
-        {
-            const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
-            const auto feito = pipelines.find(k);
-            if (feito != pipelines.end()) return feito->second;
+        const Coisa &cv = *coisa(k.vertices), &cf = *coisa(k.formato), *const cp = k.pontos ? coisa(k.pontos) : nullptr;
+        const uint64_t m[3] = {cv.marca, cp ? cp->marca : 0, cf.marca};
+        Firme q = {{}, k};
+        std::memcpy(q.marcas, m, sizeof m);
+        q.k.vertices = q.k.pontos = q.k.formato = 0;
+        const Pronto pronto = preparar(q, cv.shader, cp ? &cp->shader : nullptr, cf.elementos, true);
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        return pipelines.emplace(k, pronto).first->second;
+    }
+
+    // Prepara um, ou espera quem já está preparando o mesmo. Os diferentes são preparados ao mesmo tempo. `na_hora` é
+    // um desenho que precisa dele agora; senão, é o livro sendo preparado antes.
+    Pronto preparar(const Firme& q, const Shader& sv, const Shader* sp, const std::vector<Elemento>& elementos, bool na_hora) {
+        std::unique_lock<std::mutex> t(tranca_dos_feitos);
+        Feito& f = feitos[q];
+        if (f.fase == kFeito || (f.fase == kFazendo && !na_hora)) return f.p;
+        const double antes = agora_ms();
+        const auto contar = [&] {
+            if (!na_hora) return;
+            novos.fetch_add(1, std::memory_order_relaxed);
+            us_dos_novos.fetch_add(static_cast<uint32_t>((agora_ms() - antes) * 1000), std::memory_order_relaxed);
+        };
+        mais_um_feito.wait(t, [&] { return f.fase != kFazendo; });
+        if (f.fase == kFeito) return contar(), f.p;
+        f.fase = kFazendo;
+        t.unlock();
+        Pronto p;
+        try {
+            p = montar(q, sv, sp, elementos);
+        } catch (...) {
+            t.lock();
+            f.fase = kPorFazer;
+            mais_um_feito.notify_all();
+            throw;
         }
+        contar();
+        t.lock();
+        f.p = p;
+        f.fase = kFeito;
+        mais_um_feito.notify_all();
+        if (na_hora) escrever_no_livro(q, sv, sp, elementos);
+        return p;
+    }
+    void escrever_no_livro(const Firme& q, const Shader& sv, const Shader* sp, const std::vector<Elemento>& elementos) {
+        livro.conteudo(sv.codigo);
+        if (sp) livro.conteudo(sp->codigo);
+        livro.conteudo(palavras_de(elementos));
+        Palavras r(sizeof q / 4);
+        std::memcpy(r.data(), &q, sizeof q);
+        livro.receita(r);
+    }
+    static Palavras palavras_de(const std::vector<Elemento>& e) {
+        Palavras p(e.size() * 2);
+        if (!e.empty()) std::memcpy(p.data(), e.data(), p.size() * 4);
+        return p;
+    }
+
+    Pronto montar(const Firme& q, const Shader& sv, const Shader* sp, const std::vector<Elemento>& elementos) {
+        const Chave& k = q.k;
         Pronto pronto;
-        const Shader& sv = coisa(k.vertices)->shader;
         Jeito jv, jp;
         jv.planos = k.planos;
         jp.teste_de_alfa = k.teste_de_alfa;
@@ -537,22 +624,24 @@ struct Comum {
         jp.cores = 0;
         for (uint32_t i = 0; i < 4; ++i) jp.cores |= (k.cores[i] ? 1u : 0u) << i;
         VkPipelineShaderStageCreateInfo etapas[2] = {};
+        std::shared_ptr<Modulo> m_dos_pontos;
         uint32_t quantas = 1, cores = 0;
-        if (k.pontos) {
-            const Shader& sp = coisa(k.pontos)->shader;
-            jv.le = sp.le;
-            cores = sp.cores;
-            etapas[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, modulo(k.pontos, jp), "main", nullptr};
+        if (sp) {
+            jv.le = sp->le;
+            cores = sp->cores;
+            m_dos_pontos = modulo(*sp, q.marcas[2], q.marcas[3], jp);
+            etapas[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, m_dos_pontos->m, "main", nullptr};
             quantas = 2;
         }
-        etapas[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, modulo(k.vertices, jv), "main", nullptr};
+        const std::shared_ptr<Modulo> m_dos_vertices = modulo(sv, q.marcas[0], q.marcas[1], jv);
+        etapas[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, m_dos_vertices->m, "main", nullptr};
 
         // Cada número que o shader lê sai de um lugar do formato de vértice; o que não existir vem do vazio.
         std::vector<VkVertexInputAttributeDescription> numeros_lidos;
         uint32_t fluxos = 0;
         for (const Shader::Ligacao& e : sv.entradas) {
             VkVertexInputAttributeDescription a = {e.registrador, kTextoVazio, VK_FORMAT_R32G32B32A32_SFLOAT, 0};
-            for (const Elemento& x : coisa(k.formato)->elementos) {
+            for (const Elemento& x : elementos) {
                 if (x.uso != e.uso || x.numero != e.numero) continue;
                 a = {e.registrador, x.fluxo, formato_do_elemento(x.tipo), x.inicio};
                 if (a.format == VK_FORMAT_UNDEFINED) throw std::runtime_error("um tipo de vertice desconhecido: " + std::to_string(x.tipo));
@@ -639,8 +728,7 @@ struct Comum {
         pi.layout = molde;
         Placa::exigir(v.CreateGraphicsPipelines(v.d, VK_NULL_HANDLE, 1, &pi, nullptr, &pronto.p), "vkCreateGraphicsPipelines");
         pronto.fluxos = fluxos;
-        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
-        return pipelines[k] = pronto;
+        return pronto;
     }
 
     // ------------------------------------------------------------ desenhos sem shader
@@ -671,6 +759,7 @@ struct Comum {
             const uint32_t t = fvf >> (16 + 2 * i) & 3;
             por(tipos[t], 5, i, tamanhos[t]);
         }
+        nova->marca = marca_dos(l);
         nova->serve = true;
         return id = guardar_fixa(std::move(nova));
     }
@@ -685,6 +774,8 @@ struct Comum {
         auto a = std::make_unique<Coisa>(), b = std::make_unique<Coisa>();
         if (erro.empty()) erro = examinar(v3.data(), v3.size(), a->shader);
         if (erro.empty()) erro = examinar(p3.data(), p3.size(), b->shader);
+        a->marca = marca_de(v3.data(), v3.size());
+        b->marca = marca_de(p3.data(), p3.size());
         a->serve = b->serve = erro.empty();
         if (!erro.empty()) problema(erro);
         id = guardar_fixa(std::move(a));

@@ -13,6 +13,7 @@ namespace arc {
 class Dispositivo;
 
 void anotar(const std::string& linha);           // no arcspot\motor.log
+void anotar(const std::vector<std::string>& linhas);  // todas de uma vez
 HRESULT falta(const char* o_que);                // anota uma vez, e devolve D3DERR_INVALIDCALL
 void notar(const char* o_que);                   // anota uma vez algo que não é uma falta, mas ajuda a entender o jogo
 

@@ -1,5 +1,13 @@
 # Mudanças
 
+## 1.8.3
+
+- **Imagens distorcidas do motor próprio: resolvidas no jogo com a 1.8.2.** Sobraram travadinhas, e esta versão ataca a causa mais provável delas.
+- **O motor lembra dos materiais.** Antes, cada combinação nova de shaders era preparada na hora, com o desenho esperando. Agora elas ficam anotadas em `arcspot\motor_materiais.bin`, e na próxima vez que o jogo abre são preparadas durante o carregamento. A primeira sessão ainda aprende. Um arquivo cortado, estragado ou de outra placa de vídeo é ignorado e recomeça.
+- Materiais diferentes são preparados ao mesmo tempo, em vez de um por vez.
+- O `motor.log` anota cada quadro bem mais lento que os vizinhos e o que o motor fez neles, para saber se a travada foi do motor ou não.
+- Medido aqui, com um quadro gravado e a placa simulada: de 145 materiais preparados na hora para nenhum, com a mesma imagem. Falta ver no jogo quanto isso tira das travadas.
+
 ## 1.8.2
 
 - **Corrigida a causa das imagens distorcidas do motor próprio**, vista num quadro gravado no jogo com a 1.8.1: o GTA IV desenha com um buffer que ainda está escrevendo. Depois de uma gravação de quadro, o motor só mandava esse buffer para a placa quando o jogo o fechava, e o desenho saía com vértices velhos. Falta confirmar no jogo.

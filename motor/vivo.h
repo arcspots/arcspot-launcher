@@ -8,6 +8,7 @@
 
 #include "equipe.h"
 #include "gravador.h"
+#include "ritmo.h"
 #include "tela.h"
 
 namespace arc {
@@ -52,6 +53,8 @@ struct Vivo : Comum {
             entrega.join();
         }
         equipe.reset();
+        parar_de_preparar = true;
+        if (preparo.joinable()) preparo.join();
         if (!v.d) return;
         v.DeviceWaitIdle(v.d);
         fila.clear();
@@ -63,6 +66,29 @@ struct Vivo : Comum {
         carga_aberta.reset();
         v.DestroySemaphore(v.d, progresso, nullptr);
         soltar_tudo();
+    }
+
+    // ------------------------------------------------------------ preparar antes
+
+    // Prepara, sem atrasar ninguém, o que o jogo usou das outras vezes; o que aparecer de novo entra no livro.
+    // Fica com o arquivo.
+    void lembrar(FILE* arquivo, bool esperar_ele) {  // o segundo é para os testes
+        const Palavras dono = {kVersaoDoLivro, v.dados.vendorID, v.dados.deviceID, static_cast<uint32_t>(formato24), static_cast<uint32_t>(sizeof(Firme))};
+        std::vector<Palavras> receitas;
+        std::unordered_map<uint64_t, Palavras> conteudos;
+        {
+            const std::lock_guard<std::mutex> t(tranca_dos_feitos);
+            if (!livro.abrir(arquivo, dono)) recado("o livro de materiais era de outra placa ou versao, ou o jogo caiu enquanto ele era preparado: comeca um novo");
+            receitas.swap(livro.receitas);
+            conteudos.swap(livro.conteudos);
+            if (!receitas.empty()) livro.preparando(true);
+        }
+        if (!receitas.empty()) preparo = std::thread([this, r = std::move(receitas), c = std::move(conteudos)] { preparar_o_livro(r, c); });
+        if (esperar_ele && preparo.joinable()) preparo.join();
+    }
+    std::atomic<uint32_t> us_de_espera{0}, kb_novos{0};
+    Ritmo::Contas contas() const {
+        return {novos, us_dos_novos, us_de_espera, v.blocos_pedidos, v.us_dos_blocos, kb_novos};
     }
 
     // ------------------------------------------------------------ o andamento da placa
@@ -80,6 +106,13 @@ struct Vivo : Comum {
     }
     // A fatia `n` já tem que estar fechada. Falso se o motor parou.
     bool esperar(uint64_t n) {
+        if (terminou(n)) return true;
+        const double antes = agora_ms();
+        const bool ok = esperar_mesmo(n);
+        us_de_espera.fetch_add(static_cast<uint32_t>((agora_ms() - antes) * 1000), std::memory_order_relaxed);
+        return ok;
+    }
+    bool esperar_mesmo(uint64_t n) {
         while (!terminou(n)) {
             if (parou) return false;
             VkSemaphoreWaitInfo wi = {};
@@ -221,6 +254,8 @@ struct Vivo : Comum {
     };
     Recado reservar(size_t n) {
         n = std::max<size_t>(n, 1);
+        bytes_novos_ += n;
+        kb_novos.store(static_cast<uint32_t>(bytes_novos_ >> 10), std::memory_order_relaxed);
         if (!caixa || caixa->usado + n > caixa->b.tamanho) {
             caixa = nullptr;
             // Numa tela de carregamento chega conteúdo sem parar: espera a placa em vez de encher a memória do jogo.
@@ -419,6 +454,60 @@ struct Vivo : Comum {
 
 private:
     static constexpr VkDeviceSize kCaixa = 4u << 20, kCaixasNoMaximo = 64u << 20;
+
+    static constexpr uint32_t kVersaoDoLivro = 1;  // muda quando um pipeline passa a depender de outra coisa
+    uint64_t bytes_novos_ = 0;
+    std::thread preparo;
+    std::atomic<bool> parar_de_preparar{false};
+
+    void recado(const std::string& t) {
+        const std::lock_guard<std::recursive_mutex> um_por_vez(tranca);
+        recados.push_back(t);
+    }
+    void preparar_o_livro(const std::vector<Palavras>& receitas, const std::unordered_map<uint64_t, Palavras>& conteudos) {
+        const double antes = agora_ms();
+        std::unordered_map<uint64_t, Shader> shaders;
+        const auto shader = [&](uint64_t marca) -> const Shader* {
+            const auto c = conteudos.find(marca);
+            if (c == conteudos.end()) return nullptr;
+            const auto novo = shaders.emplace(marca, Shader());
+            if (novo.second && !examinar(c->second.data(), c->second.size(), novo.first->second).empty()) novo.first->second.codigo.clear();
+            return novo.first->second.codigo.empty() ? nullptr : &novo.first->second;
+        };
+        uint32_t prontos = 0;
+        for (const Palavras& r : receitas) {
+            if (parar_de_preparar || parou) break;
+            Firme q;
+            uint64_t m[3];
+            if (r.size() * 4 != sizeof q) continue;
+            std::memcpy(&q, r.data(), sizeof q);
+            std::memcpy(m, q.marcas, sizeof m);
+            const Shader* const sv = shader(m[0]);
+            const Shader* const sp = m[1] ? shader(m[1]) : nullptr;
+            const auto e = conteudos.find(m[2]);
+            if (!sv || (m[1] && !sp) || e == conteudos.end()) continue;
+            std::vector<Elemento> elementos(e->second.size() / 2);
+            if (!elementos.empty()) std::memcpy(elementos.data(), e->second.data(), elementos.size() * sizeof(Elemento));
+            try {
+                preparar(q, *sv, sp, elementos, false);
+                ++prontos;
+            } catch (const std::exception& x) {
+                recado(std::string("um material do livro nao deu certo: ") + x.what());
+                break;  // sem memória, por exemplo: o resto é preparado na hora, como antes
+            }
+        }
+        {
+            const std::lock_guard<std::mutex> t(tranca_dos_modulos);
+            modulos.clear();  // já estão dentro dos pipelines
+        }
+        {
+            const std::lock_guard<std::mutex> t(tranca_dos_feitos);
+            livro.preparando(false);
+        }
+        char t[120];
+        std::snprintf(t, sizeof t, "livro de materiais: %u de %u preparados antes, em %.1f s", prontos, static_cast<uint32_t>(receitas.size()), (agora_ms() - antes) / 1000);
+        recado(t);
+    }
 
     void nova_fatia() {
         if (fatias_livres.empty()) {

@@ -190,7 +190,7 @@ Para medir, ligue a opção, aperte **F9**, fique parado uns 30 segundos e apert
 
 ## Motor próprio (experimental)
 
-A partir da 1.8.0, o launcher tem a opção **Motor próprio (experimental)**. Com ela, quem desenha o jogo é o motor deste projeto, direto no Vulkan, no lugar do DXVK. Vem desligada. Ela já rodou no GTA IV com a 1.8.0 e a 1.8.1, mas com imagens distorcidas. A 1.8.2 corrige a causa achada e **ainda não foi testada no jogo**.
+A partir da 1.8.0, o launcher tem a opção **Motor próprio (experimental)**. Com ela, quem desenha o jogo é o motor deste projeto, direto no Vulkan, no lugar do DXVK. Vem desligada. Ela já rodou no GTA IV com a 1.8.0 e a 1.8.1, mas com imagens distorcidas. A 1.8.2 resolveu isso, e sobraram travadinhas. A 1.8.3 prepara antes os materiais que o jogo já usou: **a primeira sessão ainda aprende, e a diferença aparece da segunda em diante**.
 
 1. Feche o jogo, marque a opção no launcher e clique em **JOGAR**.
 2. Vá até um lugar movimentado, fique sem mexer a câmera e grave uma medição com o **F9**.
@@ -201,7 +201,7 @@ Mande `camada.log`, `motor.log`, `medicoes.csv` e `processador.txt`, que ficam n
 - **Voltar ao normal:** desmarque a opção. Se o launcher não abrir, apague `arcspot_motor.dll` da pasta `arcspot`.
 - **Se o motor não abrir,** o jogo segue pelo caminho de sempre, e o `motor.log` diz o motivo.
 - **Se o jogo fechar cedo,** antes de 600 quadros, a opção se desliga sozinha na próxima vez.
-- **O que ainda falta:** antisserrilhado (MSAA). E um material que aparece pela primeira vez pode dar uma travadinha.
+- **O que ainda falta:** antisserrilhado (MSAA). E um material que nunca apareceu em nenhuma sessão ainda pode dar uma travadinha.
 
 ## Ler o painel
 
@@ -244,7 +244,8 @@ Antes de ligar ou desligar o pacote de carros, tire os carros salvos das vagas d
 | `quadro.txt`, `quadro_*.png` | O resultado de repetir esse quadro |
 | `quadro_analise.html` | O que o quadro tem dentro, pelo **Analisar quadro** |
 | `camada.log` | O que aconteceu na última vez que o jogo abriu |
-| `motor.log` | O que o motor próprio disse na última vez que ele abriu |
+| `motor.log` | O que o motor próprio disse na última vez que ele abriu, com os quadros lentos |
+| `motor_materiais.bin` | Os materiais que o motor prepara antes. Tem shaders do jogo: não publique. Pode ser apagado, e ele recomeça |
 
 ## Se algo der errado
 

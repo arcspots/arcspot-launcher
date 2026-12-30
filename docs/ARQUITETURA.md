@@ -64,6 +64,8 @@ A pasta `motor` desenha o mesmo `quadro.arcq` direto no Vulkan. Roda dentro do `
 | `formatos.h/.cpp` | Os nomes de um lado e do outro: formatos, misturas, comparações |
 | `placa.h/.cpp` | Abrir o Vulkan do driver, guardar memória, criar buffers e imagens |
 | `comum.h` | O que todos os núcleos usam: texturas, shaders, pipelines. Criar algo novo passa por uma tranca |
+| `livro.h` | O livro de materiais: os pipelines já usados, num arquivo, para preparar antes |
+| `ritmo.h` | Achar os quadros lentos e dizer o que o motor fez neles |
 | `gravador.h` | O que é de um núcleo só: o estado do Direct3D 9, os comandos e a memória de envio |
 | `equipe.h` | As threads que gravam as fatias |
 | `motor.h/.cpp` | Carregar o quadro, repartir em fatias, mandar para a placa na ordem e medir |

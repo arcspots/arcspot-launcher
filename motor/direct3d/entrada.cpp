@@ -2,6 +2,7 @@
 // Se o Vulkan não abrir, Direct3DCreate9 devolve nada, e quem chamou segue com o Direct3D 9 de sempre.
 #include <cstdarg>
 #include <cstdio>
+#include <share.h>
 #include <set>
 #include <tuple>
 
@@ -26,9 +27,25 @@ void escolher_registro() {
     if (FILE* f = _wfopen(p.c_str(), L"wb")) std::fclose(f);
 }
 
+// arcspot\motor_materiais.bin: o que preparar antes. Um programa de cada vez; sem a pasta, ou com outro usando,
+// o motor só não lembra.
+void abrir_livro(Vivo& v) {
+    std::wstring p;
+    {
+        const std::lock_guard<std::mutex> t(g_tranca_do_registro);
+        p = g_registro;
+    }
+    if (p.empty()) return;
+    p = p.substr(0, p.find_last_of(L'\\') + 1) + L"motor_materiais.bin";
+    FILE* f = _wfsopen(p.c_str(), L"r+b", _SH_DENYRW);
+    if (!f && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) f = _wfsopen(p.c_str(), L"w+b", _SH_DENYRW);
+    if (f) v.lembrar(f, GetEnvironmentVariableW(L"ARCSPOT_ESPERAR_LIVRO", nullptr, 0) != 0);
+}
+
 }  // namespace
 
-void anotar(const std::string& linha) {
+void anotar(const std::string& linha) { anotar(std::vector<std::string>{linha}); }
+void anotar(const std::vector<std::string>& linhas) {
     SYSTEMTIME h;
     GetLocalTime(&h);
     char hora[16];
@@ -36,7 +53,7 @@ void anotar(const std::string& linha) {
     const std::lock_guard<std::mutex> t(g_tranca_do_registro);
     FILE* const f = g_registro.empty() ? nullptr : _wfopen(g_registro.c_str(), L"ab");
     if (!f) return;
-    std::fprintf(f, "%s%s\r\n", hora, linha.c_str());
+    for (const std::string& l : linhas) std::fprintf(f, "%s%s\r\n", hora, l.c_str());
     std::fclose(f);
 }
 namespace {
@@ -225,6 +242,7 @@ public:
                 const std::string erro = v->abrir(false);
                 if (!erro.empty()) return anotar(erro), D3DERR_NOTAVAILABLE;
             }
+            abrir_livro(*v);
             auto* const d = new Dispositivo(this, std::move(v), janela, jeito, *pp);
             d->pedido_de_tela(pp);
             *saida = d;

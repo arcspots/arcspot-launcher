@@ -89,5 +89,5 @@ Na 0.4.0, os efeitos passaram a desenhar na placa a cada quadro, guardando e dev
 
 **O que se via:** no quadro gravado no jogo, um triângulo enorme e borrado no alto da tela. Os carros apareciam onde estavam no quadro anterior. O mesmo quadro, repetido fora do jogo, saía certo.
 **Causa:** o GTA IV abre um buffer de vértices, escreve e desenha antes de fechar. A gravação lê esse buffer, e a leitura fazia o motor passar a guardar as mudanças numa cópia, que só ia para a placa no fechamento. Uma passagem de tela cheia era desenhada com vértices velhos: fora do triângulo ficava a imagem do quadro anterior. O motor não voltava atrás, então a distorção seguia depois da gravação.
-**Correção (1.8.2):** esses buffers moram sempre na memória que a placa lê direto, como no DXVK. Se o jogo reescreve um que ainda está em uso, ele ganha outro pedaço, com o mesmo conteúdo.
+**Correção (1.8.2):** esses buffers moram sempre na memória que a placa lê direto, como no DXVK. Se o jogo reescreve um que ainda está em uso, ele ganha outro pedaço, com o mesmo conteúdo. No jogo, a distorção sumiu.
 **Lição:** quando a imagem ao vivo e a repetida diferem, comparar também com a do quadro anterior. Foi a posição dos carros que mostrou o que estava velho.

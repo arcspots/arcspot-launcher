@@ -9,7 +9,7 @@ using System.Text;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ARCSPOT Launcher")]
-[assembly: AssemblyVersion("1.8.2.0")]
+[assembly: AssemblyVersion("1.8.3.0")]
 
 namespace Arcspot
 {

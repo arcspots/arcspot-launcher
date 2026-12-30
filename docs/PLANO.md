@@ -114,7 +114,9 @@ A primeira vez no GTA IV foi em 30/12/2026, com a 1.8.0. O motor abriu e foi at�
 
 A segunda vez, com a 1.8.1, foi a 47,6 FPS, com a thread que desenha em 49% e o limite na placa. A imagem ainda saía distorcida, e o quadro gravado mostrou o motivo (defeito 11), corrigido na 1.8.2.
 
-Falta ver a 1.8.2 no jogo, corrigir o que o `motor.log` acusar e medir com o F9 no mesmo lugar, com e sem o motor. Também faltam o antisserrilhado (MSAA) e preparar os pipelines antes de precisar deles: hoje, um material novo pode atrasar um quadro.
+A terceira vez, com a 1.8.2, saiu sem distorção, com travadinhas. A 1.8.3 anota os pipelines que o jogo usa e os prepara no carregamento da próxima vez, como o DXVK antigo fazia com o cache de estados. O `motor.log` diz, para cada quadro lento, se havia material novo por perto.
+
+Falta ver no jogo se as travadas eram isso, e medir com o F9 no mesmo lugar, com e sem o motor. Também falta o antisserrilhado (MSAA).
 
 **Pronta quando:** vários quadros gravados em lugares e horas diferentes saem iguais nos dois caminhos, com a camada de validação do Vulkan sem erros.
 

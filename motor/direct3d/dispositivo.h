@@ -186,6 +186,7 @@ private:
     void soltar_objetos();
     void aplicar_janela();
     void contar_problemas();
+    void contar_o_ritmo(bool acabou);
     template <class T, class I, class... A>
     HRESULT criar(const char* o_que, I** saida, A&&... a);
     HRESULT superficie_nova(const char* o_que, uint32_t classe, UINT l, UINT a, D3DFORMAT f, DWORD uso, D3DPOOL lugar, UINT amostras, UINT qualidade, bool trava, IDirect3DSurface9** saida);
@@ -213,6 +214,8 @@ private:
     IDirect3DSwapChain9* troca_ = nullptr;
     Ajustados* gravando_ = nullptr;  // entre BeginStateBlock e EndStateBlock
     size_t problemas_vistos_ = 0;
+    Ritmo ritmo_;
+    double fim_do_quadro_ = 0;
     uint32_t quadros_ = 0, parar_em_ = 0;
 };
 

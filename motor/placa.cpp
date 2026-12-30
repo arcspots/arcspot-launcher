@@ -8,6 +8,7 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <iterator>
 #include <new>
@@ -242,7 +243,10 @@ Placa::Guardado Placa::guardar(const VkMemoryRequirements& r, VkMemoryPropertyFl
                 if (em != ~0ull) return {a, em, r.size};
             }
             const VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, nullptr, tamanho, tipo};
+            const auto antes = std::chrono::steady_clock::now();
             const VkResult deu = AllocateMemory(d, &ai, nullptr, &nova);
+            blocos_pedidos.fetch_add(1, std::memory_order_relaxed);
+            us_dos_blocos.fetch_add(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - antes).count()), std::memory_order_relaxed);
             if (deu == VK_SUCCESS) {
                 qual = tipo;
                 break;

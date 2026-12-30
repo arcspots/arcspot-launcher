@@ -74,6 +74,7 @@ Dispositivo::~Dispositivo() {
     soltar_objetos();
     if (gravando_) delete gravando_;
     vivo_->esperar_tudo();
+    contar_o_ritmo(true);
     contar_problemas();
     delete static_cast<Troca*>(troca_);
     // O corpo da tela e o do fundo saem com o motor ainda aberto.
@@ -186,13 +187,23 @@ HRESULT Dispositivo::Reset(D3DPRESENT_PARAMETERS* pp) {
 
 // O que o motor não soube fazer vai para o registro uma vez só, assim que aparece.
 void Dispositivo::contar_problemas() {
-    std::vector<std::string> novos;
+    std::vector<std::string> novos, recados;
     {
         const std::lock_guard<std::recursive_mutex> um_por_vez(vivo_->tranca);
         novos.assign(vivo_->problemas.begin() + static_cast<std::ptrdiff_t>(problemas_vistos_), vivo_->problemas.end());
         problemas_vistos_ = vivo_->problemas.size();
+        recados.swap(vivo_->recados);
     }
+    for (const std::string& r : recados) anotar(r);
     for (const std::string& p : novos) anotar("FALTA NO MOTOR: " + p);
+}
+
+// De tempos em tempos, e não a cada quadro lento: escrever no arquivo também leva tempo.
+void Dispositivo::contar_o_ritmo(bool acabou) {
+    std::vector<std::string> linhas = ritmo_.tirar();
+    if (linhas.empty() && !acabou) return;
+    linhas.push_back(ritmo_.resumo());
+    anotar(linhas);
 }
 
 HRESULT Dispositivo::Present(const RECT* de, const RECT*, HWND janela, const RGNDATA*) {
@@ -208,7 +219,12 @@ HRESULT Dispositivo::Present(const RECT* de, const RECT*, HWND janela, const RGN
         if (parar_em_ && quadros_ == parar_em_) vivo_->parar("um teste pediu");
         if (++quadros_ % 60 == 1 || vivo_->parou) contar_problemas();
     }
+    const double antes = agora_ms();
     if (ate) vivo_->dormir_ate(ate);  // fora da tranca: outra thread pode carregar coisas enquanto isso
+    const double agora = agora_ms();
+    if (fim_do_quadro_ > 0) ritmo_.quadro(agora - fim_do_quadro_, agora - antes, vivo_->contas());
+    fim_do_quadro_ = agora;
+    if (quadros_ % 600 == 0) contar_o_ritmo(false);
     if (!vivo_->parou) return hr;
     static bool avisou = false;
     if (!avisou) anotar("O MOTOR PAROU: " + vivo_->motivo);

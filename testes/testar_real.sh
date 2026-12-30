@@ -49,7 +49,7 @@ numero=$(cat "$saida/numero")
 # Um ambiente limpo: há variáveis de fora que derrubam o Wine.
 no_wine() {
     env -i PATH="$PATH" HOME="$saida" DISPLAY=":$numero" WINEPREFIX="$saida/wine" WINEDEBUG=-all DXVK_LOG_LEVEL=none DXVK_LOG_PATH=none \
-        ${PARAR_EM:+ARCSPOT_PARAR_EM=$PARAR_EM} WINEDLLOVERRIDES="mscoree,mshtml=;d3d9=$1" timeout "${PARAR_EM:-120}" wine "${@:2}"
+        ${PARAR_EM:+ARCSPOT_PARAR_EM=$PARAR_EM} ${ARCSPOT_ESPERAR_LIVRO:+ARCSPOT_ESPERAR_LIVRO=1} WINEDLLOVERRIDES="mscoree,mshtml=;d3d9=$1" timeout "${PARAR_EM:-120}" wine "${@:2}"
 }
 falhou() { echo "  FALHOU: $1"; [ ! -f "$2" ] || cat "$2"; exit 1; }
 
@@ -131,6 +131,15 @@ conferir_no_jogo() {
     (cd "$saida/DXVK" && no_wine n ArcspotRepetir.exe arcspot/quadro.arcq -api arcspot_motor.dll -vezes 1 >/dev/null) || true
     grep -q "com a repetida pelo Direct3D 9 *\(IDENTICA\|IGUAL\)" "$saida/DXVK/arcspot/quadro.txt" || falhou "o quadro pela DLL" "$saida/DXVK/arcspot/quadro.txt"
     grep -q "com arcspot_motor.dll" "$saida/DXVK/arcspot/quadro.txt" || falhou "nao foi pela DLL" "$saida/DXVK/arcspot/quadro.txt"
+
+    # O livro de materiais: na segunda vez, com tudo preparado antes, nada é preparado na hora, e a imagem é a mesma.
+    local livro=$saida/DXVK/arcspot/motor_materiais.bin registro=$saida/DXVK/arcspot/motor.log
+    [ -s "$livro" ] && grep -q "; [1-9][0-9]* materiais preparados na hora" "$registro" || falhou "o livro de materiais nao foi escrito" "$registro"
+    local tamanho; tamanho=$(stat -c %s "$livro")
+    (cd "$saida/DXVK" && ARCSPOT_ESPERAR_LIVRO=1 no_wine n ArcspotRepetir.exe arcspot/quadro.arcq -api arcspot_motor.dll -vezes 1 >/dev/null) || true
+    grep -q "com a repetida pelo Direct3D 9 *\(IDENTICA\|IGUAL\)" "$saida/DXVK/arcspot/quadro.txt" || falhou "o quadro com os materiais prontos" "$saida/DXVK/arcspot/quadro.txt"
+    grep -q "; 0 materiais preparados na hora" "$registro" && [ "$(stat -c %s "$livro")" = "$tamanho" ] || falhou "os materiais nao estavam prontos" "$registro"
+    echo "  livro de materiais: $(sed -n 's/.*livro de materiais: //p' "$registro"), e a mesma imagem"
 
     # Pela camada, com a opção ligada; depois, com o motor parando no meio; por fim, com a marca de que acabou mal.
     local j=$pasta/jogo log=$pasta/jogo/arcspot/camada.log

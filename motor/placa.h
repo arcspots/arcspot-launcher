@@ -1,5 +1,6 @@
 // O mínimo do Vulkan que o motor usa: abrir a placa, guardar memória e criar buffers e imagens.
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -142,6 +143,7 @@ public:
     VkPhysicalDeviceProperties dados = {};
     bool tem_relogio = false;
     std::vector<std::string> conferencia;  // o que a camada de conferência reclamou
+    std::atomic<uint32_t> blocos_pedidos{0}, us_dos_blocos{0};  // quantas vezes o driver deu memória, e o tempo disso
     size_t usada = 0;                      // memória pedida, em bytes
 
 private:

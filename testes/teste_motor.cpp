@@ -8,6 +8,8 @@
 
 #include "../motor/fixa.h"
 #include "../motor/formatos.h"
+#include "../motor/livro.h"
+#include "../motor/ritmo.h"
 #include "../motor/tradutor.h"
 #include "comum.h"
 
@@ -218,6 +220,129 @@ TESTE("motor: formatos e ajustes do Direct3D 9") {
     EXIGE(fator(5) == VK_BLEND_FACTOR_SRC_ALPHA && fator(14) == VK_BLEND_FACTOR_CONSTANT_COLOR && mistura(3) == VK_BLEND_OP_REVERSE_SUBTRACT);
     EXIGE(figura(6) == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN && familia_da_figura(5) == 2 && familia_da_figura(3) == 1);
     EXIGE(operacao_do_estencil(3) == VK_STENCIL_OP_REPLACE && endereco(3) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+}
+
+namespace {
+// Um livro num arquivo que o Livro pode fechar sem que ele suma.
+struct Caderno {
+    std::string nome = "/tmp/livro_de_teste_" + std::to_string(reinterpret_cast<uintptr_t>(this)) + ".bin";
+    ~Caderno() { std::remove(nome.c_str()); }
+    FILE* abrir() const {
+        FILE* const f = std::fopen(nome.c_str(), "r+b");
+        return f ? f : std::fopen(nome.c_str(), "w+b");
+    }
+    std::vector<char> tudo() const {
+        std::vector<char> t(1 << 20);
+        FILE* const f = std::fopen(nome.c_str(), "rb");
+        t.resize(std::fread(t.data(), 1, t.size(), f));
+        std::fclose(f);
+        return t;
+    }
+    void trocar(const std::vector<char>& t) const {
+        FILE* const f = std::fopen(nome.c_str(), "wb");
+        if (!t.empty()) std::fwrite(t.data(), 1, t.size(), f);
+        std::fclose(f);
+    }
+};
+const Palavras kDono = {1, 2, 3}, kOutro = {1, 2, 4};
+}  // namespace
+
+TESTE("motor: o livro de materiais lembra, sem repetir") {
+    const Caderno c;
+    {
+        Livro l;
+        EXIGE(l.abrir(c.abrir(), kDono) && l.receitas.empty());
+        for (int i = 0; i < 2; ++i) l.conteudo({7, 8, 9}), l.conteudo({}), l.receita({1, 2}), l.receita({3, 4});
+    }
+    const size_t antes = c.tudo().size();
+    for (int i = 0; i < 2; ++i) {
+        Livro l;
+        EXIGE(l.abrir(c.abrir(), kDono));
+        EXIGE((l.receitas == std::vector<Palavras>{{1, 2}, {3, 4}}));
+        const Palavras p = {7, 8, 9};
+        EXIGE(l.conteudos.size() == 2 && l.conteudos.at(marca_de(p.data(), 3)) == p);
+        l.preparando(true);
+        l.conteudo(p), l.receita({3, 4});
+        l.preparando(false);
+    }
+    EXIGE(c.tudo().size() == antes);
+}
+
+TESTE("motor: livro cortado, estragado, de outra placa ou que derrubou o jogo") {
+    const Caderno c;
+    {
+        Livro l;
+        l.abrir(c.abrir(), kDono);
+        l.receita({1, 2}), l.receita({3, 4}), l.receita({5, 6});
+    }
+    const std::vector<char> bom = c.tudo();
+    for (size_t n = 0; n < bom.size(); ++n) {  // cortado em qualquer lugar: vale o que veio inteiro, e dá para seguir
+        c.trocar(std::vector<char>(bom.begin(), bom.begin() + static_cast<std::ptrdiff_t>(n)));
+        const size_t inteiras = n < 16 ? 0 : (n - 16) / 24;
+        for (int vez = 0; vez < 2; ++vez) {
+            Livro l;
+            l.abrir(c.abrir(), kDono);
+            EXIGE(l.receitas.size() == inteiras + (vez ? 1 : 0));
+            l.receita({9, 9});
+        }
+    }
+    for (size_t n = 0; n < bom.size(); ++n) {  // um byte trocado: nunca lê o que não foi escrito
+        std::vector<char> ruim = bom;
+        ruim[n] = static_cast<char>(ruim[n] ^ 0x41);
+        c.trocar(ruim);
+        Livro l;
+        l.abrir(c.abrir(), kDono);
+        for (const Palavras& r : l.receitas) EXIGE(r.size() == 2 && r[1] == r[0] + 1);
+        EXIGE(l.receitas.size() < 3);
+    }
+    c.trocar(bom);
+    {
+        Livro l;
+        EXIGE(!l.abrir(c.abrir(), kOutro) && l.receitas.empty());
+        l.receita({1, 1});
+    }
+    {
+        Livro l;
+        EXIGE(l.abrir(c.abrir(), kOutro) && l.receitas.size() == 1);  // e nada do antigo dono volta
+        l.preparando(true);
+    }
+    Livro l;
+    EXIGE(!l.abrir(c.abrir(), kOutro) && l.receitas.empty());
+}
+
+TESTE("motor: livro cheio fica com a metade mais nova") {
+    const Caderno c;
+    {
+        Livro l;
+        l.abrir(c.abrir(), kDono);
+        for (uint32_t i = 0; i < Livro::kReceitas + 50; ++i) l.receita({i, i});
+    }
+    for (int vez = 0; vez < 2; ++vez) {
+        Livro l;
+        EXIGE(l.abrir(c.abrir(), kDono) && l.receitas.size() == Livro::kReceitas / 2);
+        EXIGE(l.receitas.back()[0] == Livro::kReceitas - 1 && l.receitas.front()[0] == Livro::kReceitas / 2);
+    }
+}
+
+TESTE("motor: o ritmo acha o quadro lento e o motivo") {
+    Ritmo r;
+    Ritmo::Contas c;
+    for (int i = 0; i < 100; ++i) r.quadro(20 + i % 3, 5, c);
+    EXIGE(r.lentos == 0 && r.tirar().empty());
+    c.materiais = 3, c.us_materiais = 41000;
+    r.quadro(21, 5, c);
+    r.quadro(21, 5, c);
+    r.quadro(60, 45, c);  // dois depois do material novo
+    EXIGE(r.lentos == 1 && r.com_material == 1);
+    const std::vector<std::string> l = r.tirar();
+    EXIGE(l.size() == 1 && l[0].find("60 ms") != std::string::npos && l[0].find("3 materiais novos (41 ms)") != std::string::npos);
+    r.quadro(60, 45, c);
+    EXIGE(r.lentos == 2 && r.com_material == 1);  // este já não tem material por perto
+    for (int i = 0; i < 200; ++i) r.quadro(50, 5, c);
+    r.tirar();
+    const uint32_t antes = r.lentos;
+    for (int i = 0; i < 50; ++i) r.quadro(50, 5, c);
+    EXIGE(r.lentos == antes);  // ficou lento de vez: é o novo normal
 }
 
 int main(int n, char** a) {
